@@ -44,8 +44,9 @@ geneigt. Außenmaß etwa 161 × 69 × 37 mm.
 | Datei | Anzahl | Hinweis |
 |---|---|---|
 | [`gehaeuse.stl`](cad/gehaeuse.stl) | 1 | Front liegt auf dem Druckbett |
-| [`deckel.stl`](cad/deckel.stl) | 1 | mit Schienen für den Nano |
+| [`deckel.stl`](cad/deckel.stl) | 1 | mit Halter für den Nano |
 | [`klemmbuegel.stl`](cad/klemmbuegel.stl) | 1 | hält den Drehgeber |
+| [`nano_klemme.stl`](cad/nano_klemme.stl) | 1 | hält den Nano |
 | [`halter_3030.stl`](cad/halter_3030.stl) oder [`halter_2020.stl`](cad/halter_2020.stl) | 1 | passend zum Profil |
 | [`nutenstein_3030.stl`](cad/nutenstein_3030.stl) oder [`nutenstein_2020.stl`](cad/nutenstein_2020.stl) | 2 | Dreh-Nutenstein statt Hammermutter |
 
@@ -55,7 +56,7 @@ Nutensteine mit 100 % Infill, den Halter mit 4 Wänden drucken. Der Halter für 
 ragt hinten 10 mm unter das Profil, damit er genauso stabil ist wie der für 3030.
 
 Material: 8 M3-Gewindeeinsätze (Loch 4,0 mm), 4× M3×6 (Display), 4× M3×8
-(Klemmbügel, Halter), 4× M3×8 seitlich in den Deckel. Für das Profil 2× M5×12
+(Klemmbügel, Halter), 4× M3×8 seitlich in den Deckel, 1× M3×30 (Nano-Klemme). Für das Profil 2× M5×12
 (3030) bzw. 2× M4×10 (2020) in die Nutensteine; statt der gedruckten Nutensteine
 gehen auch passende Hammermuttern.
 
@@ -65,12 +66,19 @@ Zusammenbau:
    Löcher im Halter einschmelzen.
 2. Halter mit den Nutensteinen an das Profil schrauben. Die Seite der Nutensteine
    mit der Rille zeigt zum Schraubenkopf; beim Festziehen drehen sie sich quer.
-3. Deckel von innen mit 2× M3×8 an den Halter schrauben.
-4. Den Nano von vorne in die Schienen des Deckels schieben, USB-Buchse unten.
+3. 2× M3×8 mit Zylinder- oder Linsenkopf (Kopf höchstens 6 mm) in den Halter
+   drehen, aber nicht ganz: Unter dem Kopf bleiben etwa 2,6 mm Luft, gerade so
+   viel, dass der Deckel stramm darunter rutscht.
+4. Den Nano von vorne in die Halter des Deckels schieben, USB-Buchse unten, bis er
+   am Deckel anliegt; rechts führt eine Leiste die USB-Buchse. Die Nano-Klemme von
+   vorne an die Unterkante der Platine legen und mit M3×30 von außen durch den
+   Deckel anziehen, bis der Nano fest sitzt.
 5. Display auf die Dome schrauben, Drehgeber in den Rahmen an der Front setzen und
    mit dem Klemmbügel halten. Verkabeln.
-6. Gehäuse über den Deckel stecken und seitlich verschrauben, USB-Kabel von unten
-   einstecken.
+6. Gehäuse über den Deckel stecken und seitlich verschrauben.
+7. Das fertige Gehäuse mit den Schlüssellöchern im Deckel über die beiden
+   Schraubenköpfe setzen und 7,5 mm nach unten schieben, bis es hängt. USB-Kabel
+   von unten einstecken. Zum Abnehmen wieder nach oben schieben.
 
 Die Teile entstehen aus dem Skript [`cad/lcd_gehaeuse.py`](cad/lcd_gehaeuse.py).
 Alle Maße stehen oben im Skript; für andere Bauteile die Werte anpassen und neu

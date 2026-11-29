@@ -21,7 +21,8 @@ Release einen datierten Abschnitt.
 
 * Druckbares Gehäuse in `cad/` für 20×4-LCD, Drehgeber HW-040 und Arduino Nano,
   mit Halter und Dreh-Nutenstein für 3030- und 2020-Profil (FreeCAD-Skript,
-  STEP, STL).
+  STEP, STL). Das fertige Gehäuse wird mit Schlüssellöchern im Deckel am
+  festgeschraubten Halter eingehängt.
 
 ## [1.7.0] - 2026-11-27
 

@@ -72,10 +72,14 @@ NANO_Z0 = 2.0         # Unterkante der Platine ueber dem Innenboden
 NANO_CLEAR = 10.0     # Platz auf der Bauteilseite (ICSP-Stifte)
 USB_HOLE = (14.0, 12.0)                # Durchbruch im Boden fuer den Mini-USB-Stecker
 # laut Foto: USB-Buchse buendig mit der Platinenkante, ca. 4,5 mm hoch;
-# Stiftleisten (Stiftseite) beginnen 2,3 mm ueber der USB-Kante und enden 0,8 mm vor der oberen Kante
+# Stiftleisten (Stiftseite) beginnen fast buendig an der USB-Kante und enden 0,8 mm vor der oberen Kante
 USB_H = 4.5
-HEADER_GAP = (2.3, 0.8)                # freier Rand unten (USB-Ende) / oben
+HEADER_GAP = (0.3, 0.8)                # freier Rand unten (USB-Ende) / oben
 NANO_GRIP = (1.5, 0.5)                 # wie weit die Schienen unten / oben die Platine fassen
+TOP_BLOCK = (8.0, 6.0)                 # Halter oben/unten: Breite auf der Stiftseite, Hoehe ueber der Platine (oben)
+NANO_CLAMP = (7.0, 7.0)                # Klemme: Tiefe vor der Platine, Hoehe
+# ICSP (2x3) auf der Stiftseite, mitten in der Breite, reicht laut Foto fast bis an die obere Kante
+ICSP = (7.8, 0.2, 8.5)                 # Breite quer zur Platine, Abstand zur oberen Kante, Stiftlaenge
 
 # Halter fuer Nutprofil
 TILT = 20.0           # Neigung des Displays nach oben (Grad)
@@ -84,6 +88,12 @@ ARM_UP, ARM_DOWN = 10.0, 45.0          # Anlage am Deckel ueber / unter der Prof
 BR_W = 60.0
 ANCHOR_Z = 54.0       # Hoehe (Gehaeuse-z) auf Hoehe der Profiloberkante
 BOLT_SPACING = 30.0   # Abstand der beiden Schrauben ins Profil
+# Das fertige Gehaeuse wird am Halter eingehaengt: zwei M3-Schrauben stehen aus dem
+# Halter heraus, der Deckel hat Schluesselloecher. Kopf durch das grosse Loch, dann
+# rutscht das Gehaeuse nach unten und haengt an den Koepfen.
+KEY_HEAD = 6.6        # grosses Loch (Kopf M3 Zylinder/Linse bis 6 mm)
+KEY_TRAVEL = 7.5      # Weg vom grossen Loch bis zur Endlage
+SCREW_HEAD = (5.5, 3.0)                # Kopf M3 (Durchmesser, Hoehe) fuer die Kontrolle
 # Profilvarianten. Gedruckter Dreh-Nutenstein (statt Hammermutter): durch den Schlitz
 # stecken, 90 Grad drehen; die Schraube schneidet ihr Gewinde selbst.
 # MESSEN am eigenen Profil: SLOT_OPEN (Schlitzbreite), SLOT_LIP (Dicke der Nutstege),
@@ -258,29 +268,71 @@ def make_lid():
     for z in SCREW_Z:
         parts.append(box(FIT, 5.0, IN_D - LIP, IN_D + 0.5, z - 3.5, z + 3.5))
         parts.append(box(IN_W - 5.0, IN_W - FIT, IN_D - LIP, IN_D + 0.5, z - 3.5, z + 3.5))
-    # Fuehrungsschienen fuer den Nano (Platine wird von vorne eingeschoben)
-    rx0, rx1 = NANO_X - 2.0, NANO_X + PCB_T + 2.0
-    gx0, gx1 = NANO_X - 0.2, NANO_X + PCB_T + 0.2
-    # unten: Stiftseite ueber die ganze Laenge (die Leisten beginnen erst 2,3 mm hoeher),
-    # Bauteilseite nur hinter der USB-Buchse - sie sitzt buendig an der Kante und
-    # muss beim Einschieben an der Schiene vorbei
-    bottom = box(rx0, rx1, NANO_Y, IN_D + 0.5, 0.3, NANO_Z0 + NANO_GRIP[0])
-    bottom = bottom.cut(box(gx0, gx1, NANO_Y - 1, IN_D + 1, NANO_Z0, 10))
-    bottom = bottom.cut(box(NANO_X + PCB_T - 0.3, rx1 + 1, NANO_Y - 1, NANO_YC + 5.5, 0, 10))
-    # oben: fasst die Platine nur 0,5 mm, weil die Stiftleisten bis 0,8 mm an die Kante reichen
-    top = box(rx0, rx1, NANO_Y, IN_D + 0.5, NANO_Z1 - NANO_GRIP[1], NANO_Z1 + 2.5)
-    top = top.cut(box(gx0, gx1, NANO_Y - 1, IN_D + 1, NANO_Z1 - 3.0, NANO_Z1 + 0.3))
+    # Halter fuer den Nano (Platine wird von vorne eingeschoben, dann sitzt vorne die Nano-Klemme)
+    # unten: Sockel unter der Platine, reicht nach vorne bis unter die Klemme. Seitlich
+    # neben der Platine ist kein Platz: Die Stiftleisten reichen fast bis an die untere
+    # Kante, die Loetstellen auf der Bauteilseite auch. Rechts fuehrt eine Leiste die
+    # USB-Buchse (Anschlag nach rechts), darueber laeuft die Schraube der Klemme.
+    cd, ch = NANO_CLAMP
+    sx, sz = nano_clamp_screw()
+    usb_r = NANO_X + PCB_T + USB_H
+    bottom = box(NANO_X - TOP_BLOCK[0], NANO_X + PCB_T - 0.3, NANO_Y - cd, IN_D + 0.5, 0.3, NANO_Z0)
+    bottom = bottom.fuse(box(NANO_X + PCB_T - 0.3, IN_W - FIT, NANO_YC + 5.5, IN_D + 0.5, 0.3, NANO_Z0))
+    bottom = bottom.fuse(box(usb_r + 0.2, IN_W - FIT, NANO_Y + 0.2, IN_D + 0.5, 0.3, sz - M3_CLEAR / 2 - 0.3))
+    # oben: kraeftiger Block ueber der Platinenkante bis an den rechten Deckelsteg.
+    # Er fasst die Platine nur 0,5 mm, weil die Stiftleisten bis 0,8 mm an die Kante
+    # reichen, und nur hinten am Deckel: Der ICSP-Stecker sitzt auf der Stiftseite
+    # dicht an der Kante und wandert beim Einschieben ueber die ganze vordere Breite.
+    zt = NANO_Z1 + 0.3
+    zg = NANO_Z1 - NANO_GRIP[1]
+    yt = NANO_Y + 1.0                     # Abstand zum Klemmbuegel des Drehgebers
+    yf = NANO_YC + ICSP[0] / 2 + 0.8      # hinter dem ICSP-Stecker
+    top = box(NANO_X - 0.2, IN_W - FIT, yt, IN_D + 0.5, zt, NANO_Z1 + TOP_BLOCK[1])
+    top = top.fuse(box(NANO_X - TOP_BLOCK[0], NANO_X - 0.2, yf, IN_D + 0.5, zg, NANO_Z1 + TOP_BLOCK[1]))
+    top = top.fuse(box(NANO_X + PCB_T + 0.2, NANO_X + PCB_T + 2.0, yf, IN_D + 0.5, zg, zt))
     parts += [bottom, top]
     lid = fuse(parts)
-    # Freiraum im Steg fuer USB-Buchse und ICSP-Stifte des Nano
-    lid = lid.cut(box(NANO_X + PCB_T - 0.3, IN_W, NANO_YC - 5.0, NANO_YC + 5.0, -1, NANO_Z0 + 10))
-    lid = lid.cut(box(NANO_X + PCB_T + 0.2, IN_W, NANO_YC - 3.0, NANO_YC + 4.0, NANO_Z1 - 11, NANO_Z1 - 1))
+    # Freiraum im Steg fuer USB-Buchse und Loetstellen des ICSP-Steckers
+    lid = lid.cut(box(NANO_X + PCB_T - 0.3, usb_r + 0.2, NANO_YC - 5.0, NANO_YC + 5.0, -1, NANO_Z0 + 10))
+    lid = lid.cut(box(NANO_X + PCB_T + 0.2, IN_W, NANO_YC - 4.5, NANO_YC + 4.5, NANO_Z1 - 11, zt))
     for z in SCREW_Z:
         lid = lid.cut(cyl(M3_PILOT / 2, V(-1, SCREW_Y, z), V(1, 0, 0), 6.0))
         lid = lid.cut(cyl(M3_PILOT / 2, V(IN_W + 1, SCREW_Y, z), V(-1, 0, 0), 6.0))
+    # Durchgang fuer die Schraube der Nano-Klemme (von aussen)
+    lid = lid.cut(cyl(M3_CLEAR / 2, V(sx, IN_D - 1, sz), V(0, 1, 0), LID + 2))
+    # Schluesselloecher zum Einhaengen am Halter (Endlage oben bei z, Kopf passt unten durch)
     for z in BR_SCREW_Z:
+        zk = z - KEY_TRAVEL
         lid = lid.cut(cyl(M3_CLEAR / 2, V(LCD_CX, IN_D - 1, z), V(0, 1, 0), LID + 2))
+        lid = lid.cut(box(LCD_CX - M3_CLEAR / 2, LCD_CX + M3_CLEAR / 2, IN_D - 1, IN_D + LID + 1, zk, z))
+        lid = lid.cut(cyl(KEY_HEAD / 2, V(LCD_CX, IN_D - 1, zk), V(0, 1, 0), LID + 2))
     return lid.removeSplitter()
+
+
+def nano_clamp_screw():
+    """x, z der Schraube der Nano-Klemme: rechts neben der USB-Buchse, mitten in der Klemme."""
+    return NANO_X + PCB_T + USB_H + 1.8, NANO_Z0 + NANO_CLAMP[1] / 2
+
+
+# ------------------------------------------------------------------ Nano-Klemme
+# Wird nach dem Einschieben des Nano von vorne angesetzt und liegt an der Vorderkante
+# der Platine und der vorderen Stiftleiste an. Eine M3x30 von aussen durch den Deckel
+# zieht die Klemme an und presst die Platine gegen den Deckel.
+def make_nano_clamp():
+    cd, ch = NANO_CLAMP
+    y0, y1 = NANO_Y - cd, NANO_Y
+    body = box(NANO_X - 2.0, IN_W - FIT - 0.3, y0, y1, NANO_Z0, NANO_Z0 + ch)
+    sx, sz = nano_clamp_screw()
+    body = body.cut(cyl(M3_PILOT / 2, V(sx, y0 - 1, sz), V(0, 1, 0), cd + 2))
+    return body.removeSplitter()
+
+
+def hang_screws(dz=0.0):
+    """M3-Schrauben im Halter (Kopf innen am Deckel), um dz in z gegenueber der Endlage."""
+    hd, hh = SCREW_HEAD
+    return fuse([fuse([cyl(hd / 2, V(LCD_CX, IN_D - hh, z + dz), V(0, 1, 0), hh),
+                       cyl(1.5, V(LCD_CX, IN_D, z + dz), V(0, 1, 0), LID + 5.3)])
+                 for z in BR_SCREW_Z])
 
 
 # ------------------------------------------------------------------ Halter
@@ -398,6 +450,10 @@ def make_dummies():
     d["Drehgeber_Platine"] = box(ex - w / 2, ex + w / 2, pb, pb + PCB_T, ENC_Z + ENC_TOP - h, ENC_Z + ENC_TOP)
     z0, z1 = plug_z()                    # Stecker liegt auf der Vorderseite, so hoch wie das Gehaeuse
     d["Drehgeber_Stecker"] = box(ex - PLUG[0] / 2, ex + PLUG[0] / 2, pb - PLUG[1], pb, z0, z1)
+    d["Halter_Schrauben"] = hang_screws()
+    sx, sz = nano_clamp_screw()               # M3x30 von aussen (Kern 2,5 mm im Modell)
+    d["Klemmschraube"] = fuse([cyl(SCREW_HEAD[0] / 2, V(sx, IN_D + LID, sz), V(0, 1, 0), SCREW_HEAD[1]),
+                               cyl(M3_PILOT / 2, V(sx, IN_D + LID - 30.0, sz), V(0, 1, 0), 30.0)])
     d["Nano"] = box(NANO_X, NANO_X + PCB_T, NANO_Y, IN_D, NANO_Z0, NANO_Z1)
     d.update(nano_parts())
     return d
@@ -408,7 +464,8 @@ def nano_parts(dy=0.0):
     zh0, zh1 = NANO_Z0 + HEADER_GAP[0], NANO_Z1 - HEADER_GAP[1]
     p = {
         "Nano_USB": box(NANO_X + PCB_T, NANO_X + PCB_T + USB_H, NANO_YC - 3.9, NANO_YC + 3.9, NANO_Z0 - 0.3, NANO_Z0 + 9),
-        "Nano_ICSP": box(NANO_X + PCB_T, NANO_X + PCB_T + 8.5, NANO_YC - 2.6, NANO_YC + 2.6, NANO_Z1 - 9.5, NANO_Z1 - 1.5),
+        "Nano_ICSP": box(NANO_X - ICSP[2], NANO_X, NANO_YC - ICSP[0] / 2, NANO_YC + ICSP[0] / 2,
+                         NANO_Z1 - 6.0, NANO_Z1 - ICSP[1]),
         "Nano_Leisten": fuse([box(NANO_X - 2.5, NANO_X, yc - 1.27, yc + 1.27, zh0, zh1)
                               for yc in (NANO_Y + 1.4, IN_D - 1.4)]),
         "Nano_Stecker": fuse([box(NANO_X - 21.5, NANO_X - 2.5, yc - 1.27, yc + 1.27, zh0, zh1)
@@ -422,12 +479,13 @@ def nano_parts(dy=0.0):
 
 COLORS = {
     "Gehaeuse": (0.20, 0.22, 0.25), "Deckel": (0.30, 0.32, 0.36), "Halter": (0.85, 0.45, 0.10),
-    "Klemmbuegel": (0.85, 0.45, 0.10), "Nutenstein": (0.85, 0.45, 0.10),
+    "Klemmbuegel": (0.85, 0.45, 0.10), "Nutenstein": (0.85, 0.45, 0.10), "Nano_Klemme": (0.85, 0.45, 0.10),
+    "Klemmschraube": (0.70, 0.70, 0.72),
     "Profil_3030": (0.75, 0.75, 0.78), "Profil_2020": (0.75, 0.75, 0.78), "LCD_Platine": (0.10, 0.50, 0.15), "LCD_Rahmen": (0.05, 0.05, 0.05),
     "I2C_Adapter": (0.10, 0.25, 0.70), "I2C_Stecker": (0.10, 0.10, 0.10), "Drehgeber": (0.60, 0.60, 0.62),
     "Drehgeber_Platine": (0.10, 0.25, 0.70), "Drehgeber_Stecker": (0.10, 0.10, 0.10),
     "Nano": (0.10, 0.25, 0.70), "Nano_USB": (0.80, 0.80, 0.82), "Nano_ICSP": (0.10, 0.10, 0.10),
-    "Nano_Leisten": (0.10, 0.10, 0.10),
+    "Nano_Leisten": (0.10, 0.10, 0.10), "Halter_Schrauben": (0.70, 0.70, 0.72),
     "Nano_Stecker": (0.10, 0.10, 0.10),
 }
 
@@ -451,6 +509,8 @@ def print_oriented(name, shape):
     s = shape.copy()
     if name == "Gehaeuse":
         s.rotate(V(0, 0, 0), V(1, 0, 0), 90)     # Front auf das Druckbett
+    elif name == "Nano_Klemme":
+        s.rotate(V(0, 0, 0), V(1, 0, 0), 90)     # Vorderseite auf das Druckbett, Finger nach oben
     elif name in ("Deckel", "Klemmbuegel"):
         s.rotate(V(0, 0, 0), V(1, 0, 0), -90)    # Aussenseite auf das Druckbett
     elif name == "Halter":
@@ -467,7 +527,7 @@ def build(export=True):
         App.closeDocument(name)
     doc = App.newDocument(name)
     parts = {"Gehaeuse": make_shell(), "Deckel": make_lid(), "Halter": make_bracket(),
-             "Klemmbuegel": make_clamp()}
+             "Klemmbuegel": make_clamp(), "Nano_Klemme": make_nano_clamp()}
     dummies = make_dummies()
     dummies_view = dict(dummies)
     dummies_view["Profil_" + PROFILE_TYPE] = make_profile()
