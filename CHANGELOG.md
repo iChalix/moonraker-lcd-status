@@ -23,6 +23,9 @@ Release einen datierten Abschnitt.
   mit Halter und Dreh-Nutenstein für 3030- und 2020-Profil (FreeCAD-Skript,
   STEP, STL). Das fertige Gehäuse wird mit Schlüssellöchern im Deckel am
   festgeschraubten Halter eingehängt.
+* Keilgehäuse für die schräge Front des Anycubic i3 Mega in `cad/i3mega/`:
+  LCD, Drehgeber, Nano und Raspberry Pi 3B+ in einem Gehäuse, Rückwand mit
+  Neodym-Magneten, bleibt unter dem Druckbett.
 
 ## [1.7.0] - 2026-11-27
 

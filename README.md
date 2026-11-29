@@ -102,6 +102,62 @@ Nutensteinen und Platzhaltern für Display, Drehgeber und Nano. Die FreeCAD-Date
 enthält zusätzlich die 2020-Variante (Halter, Nutensteine, Profil) als
 ausgeblendete Gruppe `Variante_2020`.
 
+### Gehäuse für den Anycubic i3 Mega
+
+Für einen auf Klipper umgebauten **Anycubic i3 Mega** liegt in
+[`cad/i3mega/`](cad/i3mega) ein Gehäuse, das statt des Werksdisplays auf die
+schräge Front des Druckers kommt. Darin sitzen LCD 2004 mit I2C-Adapter,
+Drehgeber HW-040, Arduino Nano **und der Raspberry Pi 3B+**. Die Rückwand hält
+mit 11 Neodym-Magneten (12 × 4 mm) am Stahlblech.
+
+Das Gehäuse ist ein Keil: Die Rückwand liegt auf der um 33° geneigten
+Druckerfront, die Front ist nur 20° geneigt und die Oberseite waagerecht, damit
+das Druckbett darüber fahren kann. Außenmaß 252 × 65 mm, unten steht es 31 mm
+vor. Ethernet und zwei USB-Buchsen des Pi liegen in der linken Wand, das Kabel
+des Netzteils geht oben links hinaus.
+
+| Datei | Anzahl | Hinweis |
+|---|---|---|
+| [`gehaeuse.stl`](cad/i3mega/gehaeuse.stl) | 1 | Front liegt auf dem Druckbett |
+| [`rueckwand.stl`](cad/i3mega/rueckwand.stl) | 1 | Blechseite liegt auf dem Druckbett |
+| [`klemmbuegel.stl`](cad/i3mega/klemmbuegel.stl) | 1 | hält den Drehgeber |
+| [`nano_klemme.stl`](cad/i3mega/nano_klemme.stl) | 1 | hält den Nano |
+
+Gehäuse und Rückwand sind je 252 mm breit; sie brauchen ein Druckbett von
+mindestens 255 mm Kantenlänge und passen damit nicht auf das 210-mm-Bett des
+i3 Mega selbst. Stützen sind nicht nötig.
+
+Material: 10 M3-Gewindeeinsätze (Loch 4,0 mm), 4× M3×6 (Display), 2× M3×8
+(Klemmbügel), 4× M3×6 (Pi), 2× M3×6 seitlich rechts, 2× M3×8 Senkkopf von oben,
+1× M3×25 Senkkopf (Nano-Klemme), 11 Magnete 12 × 4 mm. Ein kurzes USB-Kabel mit
+Mini-USB-Winkelstecker (Nano an Pi) und ein USB-Netzteil mit
+Micro-USB-Winkelstecker.
+
+Zusammenbau:
+
+1. Die Löcher im Pi auf 3,2 mm aufbohren. Gewindeeinsätze in die 4 Display-Dome
+   und die 2 Dome neben dem Drehgeber im Gehäuse sowie in die 4 Pi-Dome der
+   Rückwand einschmelzen.
+2. Magnete in die Taschen der Rückwand drücken, bei Bedarf mit einem Tropfen
+   Sekundenkleber.
+3. Pi auf die Rückwand schrauben, die Buchsen zeigen nach links. Den Nano von
+   vorne in seinen Halter schieben und mit der Nano-Klemme und M3×25 von der
+   Blechseite festziehen. Den Winkelstecker von unten aufstecken, das Kabel zum
+   Pi legen.
+4. Display auf die Dome schrauben, Drehgeber in den Rahmen setzen und mit dem
+   Klemmbügel halten. Verkabeln.
+5. Die Rückwand waagerecht von hinten in das Gehäuse schieben; die Zungen der
+   Rückwand füllen die Schlitze hinter den Buchsen. Rechts 2× M3×6 seitlich, oben
+   2× M3×8 Senkkopf eindrehen.
+6. Das Gehäuse an die Druckerfront setzen. Danach das Bett vorsichtig ganz nach
+   vorne fahren und prüfen, dass es frei läuft: Laut Modell bleiben etwa 3 mm.
+
+Vor dem Druck nachmessen und oben im Skript anpassen: die Druckerfront
+(`SLOPE_LEN`, `SLOPE_RUN`, `BED_GAP`, `BED_OVER`) und die Winkelstecker
+(`NANO_PLUG`, `PWR_PLUG`). Erzeugt wird alles mit
+[`cad/i3mega_gehaeuse.py`](cad/i3mega_gehaeuse.py), genauso wie oben
+beschrieben; die Dateien landen in `cad/i3mega/`.
+
 ## Sketch aufspielen
 
 [`arduino/MoonrakerLcdStatus`](arduino/MoonrakerLcdStatus/MoonrakerLcdStatus.ino)
