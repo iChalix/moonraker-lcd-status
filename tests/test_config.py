@@ -30,6 +30,7 @@ class ConfigTest(unittest.TestCase):
     def test_dangerous_entries_are_off_by_default(self):
         menu = config_module.Config().menu
         self.assertFalse(menu.shutdown or menu.reboot)
+        self.assertTrue(menu.emergency_stop and menu.emergency_stop_confirm)
 
     def test_full(self):
         cfg = load(

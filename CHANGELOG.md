@@ -13,6 +13,19 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* Menüpunkt „Not-Aus“ (`printer.emergency_stop`, wie `M112`) direkt unter
+  „Zurück“, mit Rückfrage. `[menu] emergency_stop` / `emergency_stop_confirm`.
+* Untermenü „System ›“ mit „Klipper neu starten“ (`printer.restart`, mit
+  Rückfrage, nie während eines Drucks; `[menu] klipper_restart`) und
+  „Firmware-Neustart“.
+
+### Geändert
+
+* „Anzeige auffrischen“, „Pi neu starten“ und „Pi herunterfahren“ stehen jetzt
+  im Untermenü „System ›“ statt im Hauptmenü.
+
 ## [1.8.0] - 2026-11-30
 
 ### Geändert

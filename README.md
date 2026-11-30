@@ -219,6 +219,15 @@ richtige Arduino gemeldet hat. Andere Programme prüfen das nicht.
 
 Im Menü stehen außerdem:
 
+* **System ›** – ganz unten: „Klipper neu starten“ (`RESTART`, etwa nach einer
+  Änderung an der `printer.cfg`), „Firmware-Neustart“, „Anzeige auffrischen“
+  und mit `[menu] reboot`/`shutdown = yes` „Pi neu starten“/„Pi herunterfahren“.
+  Neustarts und Herunterfahren mit Rückfrage und nie während eines Drucks.
+* **Not-Aus** – direkt unter „Zurück“, solange Klipper läuft, auch beim Drucken
+  und Homing: nach der Rückfrage „Sicher?“ (Nein ist vorgewählt) hält Klipper
+  sofort an (`M112`). Danach steht „Firmware-Neustart“ im Menü. Rückfrage
+  abschaltbar mit `[menu] emergency_stop_confirm = no`, der Punkt ganz mit
+  `emergency_stop = no`.
 * **Drucken ›** – die neuesten G-Code-Dateien aus Moonraker, die neueste oben
   (höchstens `[menu] print_files`, Standard 20; Dateien in Ordnern mit
   Ordnernamen). Auswählen, Rückfrage „Druck starten?“ mit Ja bestätigen.

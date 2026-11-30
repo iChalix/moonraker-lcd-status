@@ -183,6 +183,15 @@ class SimulatedClient:
             self.phase, self.progress, self.filename = "printing", 0.0, params["filename"]
             self.printer.set_metadata(self.filename, METADATA)
             self.printer.update_objects(printing(0.0, self.filename))
+        elif method == "printer.emergency_stop":
+            self.phase = "shutdown"
+            self.printer.set_klippy("shutdown", "Shutdown due to M112 command")
+            self.printer.update_objects({"webhooks": {"state": "shutdown"}})
+        elif method in ("printer.firmware_restart", "printer.restart"):
+            self.phase, self.progress = "idle", 0.0
+            self.printer.set_klippy("ready")
+            self.printer.reset_objects()
+            self.printer.update_objects(base_objects())
         elif method == "printer.print.cancel":
             self.phase = "cancelled"
             self.printer.update_objects({"print_stats": {"state": "cancelled"}})

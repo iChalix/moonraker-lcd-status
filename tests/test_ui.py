@@ -143,20 +143,25 @@ class MenuTest(unittest.TestCase):
     def labels(self, ui):
         return [action.label for action in ui.actions()]
 
+    def select_here(self, ui, label, now=1.0):
+        HomingHeatingTest.select_here(self, ui, label, now)
+
     def test_entries_depend_on_the_state(self):
         ui, _ = make_ui(make_printer())
         self.assertEqual(self.labels(ui),
-                         ["Zurück", "Homing", "Achsen bewegen", "Heizen", "Z-Offset", "Bed Mesh", "Lüfter",
-                          "Filament", "Anzeige auffrischen"])
+                         ["Zurück", "Not-Aus", "Homing", "Achsen bewegen", "Heizen", "Z-Offset", "Bed Mesh", "Lüfter",
+                          "Filament", "System"])
         ui, _ = make_ui(printing_printer())
         self.assertEqual(self.labels(ui),
-                         ["Zurück", "Pause", "Abbrechen", "Heizen", "Z-Offset", "Lüfter", "Anzeige auffrischen"])
+                         ["Zurück", "Not-Aus", "Pause", "Abbrechen", "Heizen", "Z-Offset", "Lüfter",
+                          "System"])
         printer = printing_printer()
         printer.update_objects({"print_stats": {"state": "paused"}})
         ui, _ = make_ui(printer)
-        self.assertEqual(self.labels(ui)[1:3], ["Fortsetzen", "Abbrechen"])
+        self.assertEqual(self.labels(ui)[2:4], ["Fortsetzen", "Abbrechen"])
         printer.set_klippy("shutdown")
         self.assertIn("Firmware-Neustart", self.labels(ui))
+        self.assertNotIn("Not-Aus", self.labels(ui))  # ist schon gestoppt
 
     def test_pause_without_question(self):
         ui, calls = make_ui(printing_printer())
@@ -192,12 +197,37 @@ class MenuTest(unittest.TestCase):
         ui, calls = make_ui(printer)
         ui.render(1.0, WALL)
         ui.click(1.0)
-        ui.rotate(1, 1.0)  # Pause
+        ui.rotate(2, 1.0)  # Pause
         self.assertTrue(any(line.startswith(">Pause") for line in ui.render(1.0, WALL)))
         printer.update_objects({"print_stats": {"state": "paused"}})
         self.assertTrue(any(line.startswith(">Zurück") for line in ui.render(1.1, WALL)))
         ui.click(1.2)
         self.assertEqual(calls, [])
+
+    def test_emergency_stop_after_question(self):
+        ui, calls = make_ui(printing_printer())
+        ui.click(1.0)
+        ui.rotate(1, 1.0)
+        self.assertEqual(ui.render(1.0, WALL)[1], ">Not-Aus            ")
+        ui.click(1.0)
+        self.assertEqual(ui.render(1.0, WALL), [
+            "Not-Aus             ", "Sicher?             ", "                    ", " >Nein   Ja         "])
+        ui.click(1.0)
+        self.assertEqual(calls, [])
+        self.select(ui, "Not-Aus")
+        ui.rotate(1, 1.0)
+        ui.click(1.0)
+        self.assertEqual([(c.kind, c.method) for c in calls], [("rpc", "printer.emergency_stop")])
+
+    def test_emergency_stop_without_question_and_states(self):
+        config = Config()
+        config.menu.emergency_stop_confirm = False
+        printer = make_printer(config, {"idle_timeout": {"state": "Printing"}})  # Homing laeuft
+        ui, calls = make_ui(printer, config)
+        self.select(ui, "Not-Aus")
+        self.assertEqual([c.method for c in calls], ["printer.emergency_stop"])
+        printer.set_online(False)
+        self.assertNotIn("Not-Aus", self.labels(ui))
 
     def test_stale_selection_is_checked_again_when_executed(self):
         printer = printing_printer()
@@ -254,12 +284,40 @@ class MenuTest(unittest.TestCase):
         config = Config()
         config.menu.shutdown = config.menu.reboot = True
         ui, calls = make_ui(make_printer(config), config)
-        self.assertIn("Pi herunterfahren", self.labels(ui))
-        self.select(ui, "Pi herunterfahren")
+        self.assertIn("Pi herunterfahren", self.system_labels(ui))
+        self.select(ui, "System")
+        self.select_here(ui, "Pi herunterfahren")
         self.assertEqual(calls, [])
         ui, _ = make_ui(printing_printer(config), config)
-        self.assertNotIn("Pi herunterfahren", self.labels(ui))
-        self.assertNotIn("Pi neu starten", self.labels(ui))
+        self.assertNotIn("Pi herunterfahren", self.system_labels(ui))
+        self.assertNotIn("Pi neu starten", self.system_labels(ui))
+
+    def system_labels(self, ui):
+        return [action.label for action in ui.actions("system")]
+
+    def test_system_menu(self):
+        ui, calls = make_ui(make_printer())
+        self.assertEqual(self.system_labels(ui),
+                         ["Zurück", "Klipper neu starten", "Firmware-Neustart", "Anzeige auffrischen"])
+        self.select(ui, "System")
+        self.select_here(ui, "Klipper neu starten")
+        self.assertEqual(ui.render(1.0, WALL)[:2], ["Klipper neu starten ", "Sicher?             "])
+        ui.rotate(1, 1.0)
+        ui.click(1.0)
+        self.assertEqual([c.method for c in calls], ["printer.restart"])
+
+    def test_klipper_restart_never_while_printing_but_after_a_fault(self):
+        printer = printing_printer()
+        ui, _ = make_ui(printer)
+        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen"])
+        printer.set_klippy("error", "Config error")
+        self.assertIn("Klipper neu starten", self.system_labels(ui))
+        printer.set_online(False)
+        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen"])
+        config = Config()
+        config.menu.klipper_restart = config.menu.firmware_restart = False
+        ui, _ = make_ui(make_printer(config), config)
+        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen"])
 
     def test_disabled_menu(self):
         config = Config()
@@ -340,9 +398,9 @@ class HomingHeatingTest(unittest.TestCase):
     def test_submenus_can_be_switched_off(self):
         config = Config()
         config.menu.homing = config.menu.heating = config.menu.move = config.menu.filament = False
-        config.menu.fans = config.menu.z_offset = config.menu.bed_mesh = False
+        config.menu.fans = config.menu.z_offset = config.menu.bed_mesh = config.menu.emergency_stop = False
         ui, _ = make_ui(make_printer(config), config)
-        self.assertEqual([a.label for a in ui.actions()], ["Zurück", "Anzeige auffrischen"])
+        self.assertEqual([a.label for a in ui.actions()], ["Zurück", "System"])
 
     def test_preheat(self):
         ui, calls = make_ui(make_printer())
@@ -710,7 +768,7 @@ class PrintTest(unittest.TestCase):
         ui, _ = make_ui(self.files_printer())
         self.assertEqual([a.label for a in ui.actions("print")], [
             "Zurück", "LCD-Gehaeuse_Deckel", "Benchy_0.2mm_PLA_BLV_1h12m", "Kalibrierung/Temperaturturm_PETG"])
-        self.assertEqual(self.labels(ui)[1], "Drucken")
+        self.assertEqual(self.labels(ui)[2], "Drucken")
 
     def test_start_after_question(self):
         ui, calls = make_ui(self.files_printer())

@@ -105,6 +105,9 @@ DEFAULT_PREHEATS = (PreheatConfig("PLA", 200, 60), PreheatConfig("PETG", 240, 80
 class MenuConfig:
     enabled: bool = True
     timeout: float = 20.0
+    #: Not-Aus (M112) direkt unter "Zurueck"; danach ist ein Firmware-Neustart noetig
+    emergency_stop: bool = True
+    emergency_stop_confirm: bool = True
     pause: bool = True
     cancel: bool = True
     firmware_restart: bool = True
@@ -135,6 +138,8 @@ class MenuConfig:
     filament_slow_speed: int = 300
     #: Schrittweite beim Einstellen einer Zieltemperatur (Grad je Rastung)
     temperature_step: int = 5
+    #: Untermenue System: Klipper neu starten (RESTART), nie waehrend eines Drucks
+    klipper_restart: bool = True
     reboot: bool = False
     shutdown: bool = False
     items: list = field(default_factory=list)
@@ -235,10 +240,10 @@ _SECTIONS = {
     "encoder": {"enabled", "reverse"},
     "progress": {"source", "eta"},
     "menu": {
-        "enabled", "timeout", "pause", "cancel", "firmware_restart", "print", "print_files", "homing", "move",
+        "enabled", "timeout", "emergency_stop", "emergency_stop_confirm", "pause", "cancel", "firmware_restart", "print", "print_files", "homing", "move",
         "move_speed_x", "move_speed_y", "move_speed_z", "heating", "z_offset", "bed_mesh", "fans", "filament", "filament_temperature",
         "filament_load_length", "filament_purge_length", "filament_unload_length", "filament_fast_speed",
-        "filament_slow_speed", "temperature_step", "reboot", "shutdown",
+        "filament_slow_speed", "temperature_step", "klipper_restart", "reboot", "shutdown",
     },
     "logging": {"level"},
 }
@@ -348,8 +353,8 @@ def _apply(cfg: Config, parser) -> None:
             setattr(n, key, sec.getint(key, getattr(n, key)))
         for key in ("filament_load_length", "filament_purge_length", "filament_unload_length"):
             setattr(n, key, sec.getfloat(key, getattr(n, key)))
-        for key in ("enabled", "pause", "cancel", "firmware_restart", "print", "homing", "move", "heating", "z_offset",
-                    "bed_mesh", "fans", "filament", "reboot", "shutdown"):
+        for key in ("enabled", "emergency_stop", "emergency_stop_confirm", "pause", "cancel", "firmware_restart", "print", "homing", "move", "heating", "z_offset",
+                    "bed_mesh", "fans", "filament", "klipper_restart", "reboot", "shutdown"):
             setattr(n, key, sec.getboolean(key, getattr(n, key)))
 
     preheats = []

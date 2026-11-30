@@ -287,6 +287,8 @@ class UI:
             return [action for action in candidates if self._allowed(action)]
         if menu_id == "heat":
             return [action for action in self._heat_actions() if self._allowed(action)]
+        if menu_id == "system":
+            return [action for action in self._system_actions() if self._allowed(action)]
         if menu_id == "print":
             candidates = [Action(BACK, self._t("back"))] + [
                 Action("print", _file_label(path), payload=path, confirm=True, when="idle")
@@ -295,6 +297,9 @@ class UI:
             return [action for action in candidates if self._allowed(action)]
         t, menu = self._t, self._config.menu
         candidates = [Action(BACK, t("back"))]
+        if menu.emergency_stop:
+            candidates.append(Action("rpc", t("emergency_stop"), "printer.emergency_stop",
+                                     confirm=menu.emergency_stop_confirm, when="ready"))
         if menu.pause:
             candidates.append(Action("rpc", t("pause"), "printer.print.pause", when="printing"))
             candidates.append(Action("rpc", t("resume"), "printer.print.resume", when="paused"))
@@ -329,14 +334,23 @@ class UI:
                     payload=item.gcode or item.power_device, confirm=item.confirm, when=item.when,
                 )
             )
-        candidates.append(Action("refresh", t("refresh"), when="display"))
-        if menu.reboot:
-            candidates.append(Action("rpc", t("reboot"), "machine.reboot", confirm=True, when="host"))
-        if menu.shutdown:
-            candidates.append(
-                Action("rpc", t("shutdown_host"), "machine.shutdown", confirm=True, when="host")
-            )
+        candidates.append(Action("submenu", t("system"), payload="system", when="display"))
         return [action for action in candidates if self._allowed(action)]
+
+    def _system_actions(self) -> list:
+        """Neustarts und Herunterfahren nie waehrend eines Drucks ("host")."""
+        t, menu = self._t, self._config.menu
+        actions = [Action(BACK, t("back"))]
+        if menu.klipper_restart:
+            actions.append(Action("rpc", t("klipper_restart"), "printer.restart", confirm=True, when="host"))
+        if menu.firmware_restart:
+            actions.append(Action("rpc", t("firmware_restart"), "printer.firmware_restart", confirm=True, when="host"))
+        actions.append(Action("refresh", t("refresh"), when="display"))
+        if menu.reboot:
+            actions.append(Action("rpc", t("reboot"), "machine.reboot", confirm=True, when="host"))
+        if menu.shutdown:
+            actions.append(Action("rpc", t("shutdown_host"), "machine.shutdown", confirm=True, when="host"))
+        return actions
 
     def _heat_actions(self) -> list:
         """Vorgaben und Abkuehlen nur ohne Druck, Zieltemperaturen auch waehrend."""
