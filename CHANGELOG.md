@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-30
+
 ### Geändert
 
 * Lizenz von MIT auf Apache License 2.0 umgestellt (`LICENSE`, `NOTICE`).
