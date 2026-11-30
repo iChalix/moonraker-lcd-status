@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-30
+
 ### Neu
 
 * Menüpunkt „Not-Aus“ (`printer.emergency_stop`, wie `M112`) direkt unter
