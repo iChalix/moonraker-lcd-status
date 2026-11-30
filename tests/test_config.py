@@ -75,7 +75,8 @@ class ConfigTest(unittest.TestCase):
                      "[preheat A]\nnozzle = 200\n", "[menu]\ntemperature_step = 0\n",
                      "[menu]\nmove_speed_z = 0\n", "[menu]\nmove_speed_x = schnell\n",
                      "[menu]\nfilament_load_length = 0\n", "[menu]\nfilament_slow_speed = 0\n",
-                     "[menu]\nfilament_temperature = -1\n"):
+                     "[menu]\nfilament_temperature = -1\n", "[menu]\nprint_files = 0\n",
+                     "[menu]\nprint_files = 101\n"):
             with self.assertRaises(config_module.ConfigError, msg=text):
                 load(text)
 

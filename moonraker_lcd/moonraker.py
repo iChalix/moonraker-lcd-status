@@ -126,6 +126,7 @@ class MoonrakerClient:
                 await self._refresh_klippy()
                 self._printer.set_online(True)
                 LOGGER.info("mit Moonraker verbunden: %s", self._config.url)
+                self._spawn(self._update_files())
                 self._on_change()
                 done, _ = await asyncio.wait([reader, poller], return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
@@ -201,6 +202,10 @@ class MoonrakerClient:
             self._printer.set_metadata(filename, metadata)
             self._on_change()
 
+    async def _update_files(self) -> None:
+        self._printer.set_files(await self.call("server.files.list", {"root": "gcodes"}))
+        self._on_change()
+
     async def _update_system_info(self) -> None:
         self._printer.update_system_info(await self.call("machine.system_info"))
         self._on_change()
@@ -241,6 +246,10 @@ class MoonrakerClient:
                 self._printer.update_proc_stats(params[0])
         elif method in ("notify_klippy_ready", "notify_klippy_shutdown"):
             self._spawn(self._refresh_klippy())
+        elif method == "notify_filelist_changed":
+            item = params[0].get("item", {}) if params and isinstance(params[0], dict) else {}
+            if item.get("root", "gcodes") == "gcodes":
+                self._spawn(self._update_files())
         elif method == "notify_klippy_disconnected":
             self._printer.set_klippy("disconnected")
             self._on_change()

@@ -654,9 +654,17 @@ class FilamentTest(unittest.TestCase):
         printer = make_printer()
         printer.subscription(list(printer.objects) + ["gcode_macro load_filament"])
         _, calls = self.run_item("Laden", printer)
-        self.assertEqual(calls[0].payload, "M109 S200\nLOAD_FILAMENT")
+        self.assertEqual(calls[0].payload, "M109 S200\nLOAD_FILAMENT TEMP=200")
         _, calls = self.run_item("Entladen", printer)
         self.assertTrue(calls[0].payload.startswith("SAVE_GCODE_STATE"))  # kein UNLOAD-Makro
+
+    def test_macro_gets_chosen_temperature(self):
+        printer = make_printer()
+        printer.subscription(list(printer.objects) + ["gcode_macro unload_filament"])
+        config = Config()
+        config.menu.filament_temperature = 240
+        _, calls = self.run_item("Entladen", printer, config=config)
+        self.assertEqual(calls[0].payload, "M109 S240\nUNLOAD_FILAMENT TEMP=240")
 
     def test_own_lengths_and_temperature(self):
         config = Config()
@@ -686,6 +694,70 @@ class FilamentTest(unittest.TestCase):
         ui, _ = make_ui(printing_printer())
         self.assertNotIn("Filament", [a.label for a in ui.actions()])
         self.assertEqual([a.label for a in ui.actions("filament")], ["Zurück"])
+
+
+class PrintTest(unittest.TestCase):
+    select = MenuTest.select
+    select_here = HomingHeatingTest.select_here
+    labels = MenuTest.labels
+
+    def files_printer(self, **objects):
+        printer = make_printer(objects=objects)
+        printer.set_files(simulator.FILES)
+        return printer
+
+    def test_newest_first_without_hidden_folders(self):
+        ui, _ = make_ui(self.files_printer())
+        self.assertEqual([a.label for a in ui.actions("print")], [
+            "Zurück", "LCD-Gehaeuse_Deckel", "Benchy_0.2mm_PLA_BLV_1h12m", "Kalibrierung/Temperaturturm_PETG"])
+        self.assertEqual(self.labels(ui)[1], "Drucken")
+
+    def test_start_after_question(self):
+        ui, calls = make_ui(self.files_printer())
+        self.select(ui, "Drucken")
+        self.select_here(ui, "LCD-Gehaeuse")
+        self.assertEqual(ui.render(1.0, WALL), [
+            "Druck starten?      ", "LCD-Gehaeuse_Deckel ", "                    ", " >Nein   Ja         "])
+        ui.click(1.0)  # Nein ist vorgewaehlt
+        self.assertEqual(calls, [])
+        self.select(ui, "Drucken")
+        self.select_here(ui, "Benchy")
+        ui.rotate(1, 1.0)
+        ui.click(1.0)
+        self.assertEqual([(c.kind, c.payload) for c in calls], [("print", simulator.FILENAME)])
+
+    def test_only_without_print_and_with_files(self):
+        ui, _ = make_ui(make_printer())
+        self.assertNotIn("Drucken", self.labels(ui))
+        printer = printing_printer()
+        printer.set_files(simulator.FILES)
+        ui, _ = make_ui(printer)
+        self.assertNotIn("Drucken", self.labels(ui))
+        printer = self.files_printer(print_stats={"state": "complete"})
+        ui, _ = make_ui(printer)
+        self.assertIn("Drucken", self.labels(ui))  # nach einem Druck geht der naechste
+        config = Config()
+        config.menu.print = False
+        ui, _ = make_ui(self.files_printer(), config)
+        self.assertNotIn("Drucken", self.labels(ui))
+
+    def test_limit_and_labels(self):
+        config = Config()
+        config.menu.print_files = 2
+        ui, _ = make_ui(self.files_printer(), config)
+        self.assertEqual(len(ui.actions("print")), 3)
+        printer = make_printer()
+        printer.set_files([{"path": "a.b/teil", "modified": 1}, {"path": "x.gcode", "modified": 2}, "kaputt"])
+        ui, _ = make_ui(printer)
+        self.assertEqual([a.label for a in ui.actions("print")][1:], ["x", "a.b/teil"])
+
+    def test_question_on_two_rows(self):
+        ui, _ = make_ui(self.files_printer(), rows=2)
+        self.select(ui, "Drucken")
+        self.select_here(ui, "Benchy")
+        lines = ui.render(1.0, WALL)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith("Benchy"))
 
 
 class FanTest(unittest.TestCase):

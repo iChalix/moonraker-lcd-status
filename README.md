@@ -219,6 +219,10 @@ richtige Arduino gemeldet hat. Andere Programme prüfen das nicht.
 
 Im Menü stehen außerdem:
 
+* **Drucken ›** – die neuesten G-Code-Dateien aus Moonraker, die neueste oben
+  (höchstens `[menu] print_files`, Standard 20; Dateien in Ordnern mit
+  Ordnernamen). Auswählen, Rückfrage „Druck starten?“ mit Ja bestätigen.
+  Nur ohne laufenden Druck; die Liste folgt Uploads und Löschungen sofort.
 * **Homing ›** – alle Achsen, X und Y zusammen, X, Y oder Z (`G28`), nur ohne Druck.
   Hat Klipper `[z_tilt]` bzw. `[quad_gantry_level]`, steht dort auch „Z-Tilt
   ausrichten“ bzw. „Gantry ausrichten“: bei Bedarf erst `G28`, dann
@@ -248,7 +252,7 @@ Im Menü stehen außerdem:
 * **Filament ›** – Laden, Entladen und die Temperatur dafür (Start: erste
   Vorheiz-Vorgabe, nicht unter `min_extrude_temp`). Es wird aufgeheizt und
   gewartet; gibt es in Klipper `LOAD_FILAMENT`/`UNLOAD_FILAMENT`, laufen danach
-  diese Makros, sonst ein eingebauter Ablauf für Direktantrieb: Laden 50 mm
+  diese Makros mit `TEMP=<Temperatur>`, sonst ein eingebauter Ablauf für Direktantrieb: Laden 50 mm
   schnell + 30 mm langsam, Entladen 5 mm vor und 60 mm zurück. Längen und Tempo
   in `[menu] filament_*`, für Bowden die Längen entsprechend erhöhen. Nur ohne Druck.
 * **Heizen ›** – Vorgaben wie „PLA 200°/60°“ und „Abkühlen“ (nur ohne Druck)

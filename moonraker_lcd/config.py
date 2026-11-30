@@ -108,6 +108,9 @@ class MenuConfig:
     pause: bool = True
     cancel: bool = True
     firmware_restart: bool = True
+    #: Untermenue Drucken: die neuesten G-Code-Dateien, Start mit Rueckfrage
+    print: bool = True
+    print_files: int = 20
     homing: bool = True
     #: Untermenue "Achsen bewegen" und das Tempo je Achse (mm/min, im Menue aenderbar)
     move: bool = True
@@ -232,7 +235,7 @@ _SECTIONS = {
     "encoder": {"enabled", "reverse"},
     "progress": {"source", "eta"},
     "menu": {
-        "enabled", "timeout", "pause", "cancel", "firmware_restart", "homing", "move",
+        "enabled", "timeout", "pause", "cancel", "firmware_restart", "print", "print_files", "homing", "move",
         "move_speed_x", "move_speed_y", "move_speed_z", "heating", "z_offset", "bed_mesh", "fans", "filament", "filament_temperature",
         "filament_load_length", "filament_purge_length", "filament_unload_length", "filament_fast_speed",
         "filament_slow_speed", "temperature_step", "reboot", "shutdown",
@@ -340,12 +343,12 @@ def _apply(cfg: Config, parser) -> None:
         sec, n = parser["menu"], cfg.menu
         n.timeout = sec.getfloat("timeout", n.timeout)
         n.temperature_step = sec.getint("temperature_step", n.temperature_step)
-        for key in ("move_speed_x", "move_speed_y", "move_speed_z", "filament_temperature",
+        for key in ("print_files", "move_speed_x", "move_speed_y", "move_speed_z", "filament_temperature",
                     "filament_fast_speed", "filament_slow_speed"):
             setattr(n, key, sec.getint(key, getattr(n, key)))
         for key in ("filament_load_length", "filament_purge_length", "filament_unload_length"):
             setattr(n, key, sec.getfloat(key, getattr(n, key)))
-        for key in ("enabled", "pause", "cancel", "firmware_restart", "homing", "move", "heating", "z_offset",
+        for key in ("enabled", "pause", "cancel", "firmware_restart", "print", "homing", "move", "heating", "z_offset",
                     "bed_mesh", "fans", "filament", "reboot", "shutdown"):
             setattr(n, key, sec.getboolean(key, getattr(n, key)))
 
@@ -413,6 +416,8 @@ def validate(cfg: Config) -> None:
             raise ConfigError("[display] %s darf nicht negativ sein" % name)
     if cfg.menu.timeout <= 0:
         raise ConfigError("[menu] timeout muss > 0 sein")
+    if not 1 <= cfg.menu.print_files <= 100:
+        raise ConfigError("[menu] print_files muss zwischen 1 und 100 liegen")
     for axis in "xyz":
         if getattr(cfg.menu, "move_speed_" + axis) <= 0:
             raise ConfigError("[menu] move_speed_%s muss > 0 sein (mm/min)" % axis)

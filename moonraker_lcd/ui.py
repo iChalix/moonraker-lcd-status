@@ -36,7 +36,7 @@ MOVE_SPEEDS = (50, 100, 200, 300, 500, 1000, 1500, 2000, 3000, 4000, 5000, 6000,
 class Action:
     """Was der Dienst ausfuehren soll."""
 
-    kind: str  # rpc | gcode | power | refresh | back | submenu | edit | jog | step | speed | filament | ftemp | fan | zoffset | zstep
+    kind: str  # rpc | gcode | power | print | refresh | back | submenu | edit | jog | step | speed | filament | ftemp | fan | zoffset | zstep
     label: str
     method: str = ""
     payload: str = ""
@@ -287,6 +287,12 @@ class UI:
             return [action for action in candidates if self._allowed(action)]
         if menu_id == "heat":
             return [action for action in self._heat_actions() if self._allowed(action)]
+        if menu_id == "print":
+            candidates = [Action(BACK, self._t("back"))] + [
+                Action("print", _file_label(path), payload=path, confirm=True, when="idle")
+                for path in self._printer.files[: self._config.menu.print_files]
+            ]
+            return [action for action in candidates if self._allowed(action)]
         t, menu = self._t, self._config.menu
         candidates = [Action(BACK, t("back"))]
         if menu.pause:
@@ -300,6 +306,8 @@ class UI:
             candidates.append(
                 Action("rpc", t("firmware_restart"), "printer.firmware_restart", confirm=True, when="fault")
             )
+        if menu.print and self._printer.files:
+            candidates.append(Action("submenu", t("start_print"), payload="print", when="idle"))
         if menu.homing:
             candidates.append(Action("submenu", t("home"), payload="home", when="idle"))
         if menu.move:
@@ -534,11 +542,15 @@ class UI:
         return int(self._printer.setting(name, "min_extrude_temp", 170.0)), int(self._printer.max_temp(name))
 
     def _filament_script(self, kind: str) -> str:
-        """Aufheizen und warten, dann Makro oder eingebauter Ablauf."""
+        """Aufheizen und warten, dann Makro oder eingebauter Ablauf.
+
+        Das Makro bekommt die Temperatur als TEMP=, sonst heizt es auf seinen
+        eigenen Standardwert um; Klipper ignoriert unbekannte Parameter.
+        """
         heat = "M109 S%d" % self._ftemp
         macro = "LOAD_FILAMENT" if kind == "load" else "UNLOAD_FILAMENT"
         if macro in self._printer.macros:
-            return "\n".join((heat, macro))
+            return "\n".join((heat, "%s TEMP=%d" % (macro, self._ftemp)))
         menu, extruder = self._config.menu, self._printer.extruder
         chunk = self._printer.setting(extruder.object if extruder else "extruder", "max_extrude_only_distance", 50.0)
         lines = ["SAVE_GCODE_STATE NAME=lcd_filament", heat, "M83"]
@@ -661,9 +673,14 @@ class UI:
     def _render_question(self, ctx) -> list:
         yes, no = self._t("yes"), self._t("no")
         choice = ("  %s  >%s" if self._answer else " >%s   %s") % (no, yes)
-        lines = [screen.ticker(self._question.label, self.cols, ctx.now)]
-        if self.rows >= 4:
-            lines += [self._t("sure"), ""]
+        label = screen.ticker(self._question.label, self.cols, ctx.now)
+        if self.rows < 4:
+            lines = [label]
+        elif self._question.kind == "print":
+            # der Dateiname allein waere keine Frage
+            lines = [screen.fit(self._t("start_question"), self.cols), label, ""]
+        else:
+            lines = [label, self._t("sure"), ""]
         return ctx.finish(lines + [choice])
 
     def _degrees(self, value: float) -> str:
@@ -767,6 +784,12 @@ class UI:
                 screen.ticker(text, width, ctx.now) if index == self._cursor else screen.fit(text, width)
             ))
         return ctx.finish(lines)
+
+
+def _file_label(path: str) -> str:
+    """Pfad ohne Endung: "teile/halter.gcode" -> "teile/halter"."""
+    stem, dot, ext = path.rpartition(".")
+    return stem if dot and stem and "/" not in ext else path
 
 
 def _set_target(heater: str, value: int) -> str:

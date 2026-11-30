@@ -208,6 +208,8 @@ class Service:
             return
         if action.kind == "gcode":
             method, params = "printer.gcode.script", {"script": action.payload}
+        elif action.kind == "print":
+            method, params = "printer.print.start", {"filename": action.payload}
         elif action.kind == "power":
             method = "machine.device_power.post_device"
             params = {"device": action.payload, "action": "toggle"}

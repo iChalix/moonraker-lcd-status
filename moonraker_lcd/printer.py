@@ -105,6 +105,8 @@ class Printer:
         self.memory_load = None
         #: Namen der G-Code-Makros in Klipper (gross geschrieben)
         self.macros: set = set()
+        #: G-Code-Dateien (Pfad unter "gcodes"), die neueste zuerst
+        self.files: list = []
 
     # ----------------------------------------------------------- Eingang
 
@@ -131,6 +133,16 @@ class Printer:
     def set_metadata(self, filename: str, metadata: dict) -> None:
         self.metadata_for = filename
         self.metadata = metadata if isinstance(metadata, dict) else {}
+
+    def set_files(self, entries) -> None:
+        """Ergebnis von ``server.files.list``; versteckte Ordner fallen weg."""
+        found = []
+        for entry in entries if isinstance(entries, list) else []:
+            path = entry.get("path") if isinstance(entry, dict) else None
+            if not path or any(part.startswith(".") for part in path.split("/")):
+                continue
+            found.append((-number(entry.get("modified")), path))
+        self.files = [path for _, path in sorted(found)]
 
     def update_proc_stats(self, stats: dict) -> None:
         if stats.get("cpu_temp") is not None:

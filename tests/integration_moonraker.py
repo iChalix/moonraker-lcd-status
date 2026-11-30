@@ -46,6 +46,7 @@ class FakeMoonraker:
         self.fail = {}
         self.subscriptions = 0
         self.port = 0
+        self.files = list(simulator.FILES)
 
     async def handler(self, socket):
         self.sockets.add(socket)
@@ -77,6 +78,8 @@ class FakeMoonraker:
             return {"status": {name: self.objects[name] for name in params["objects"]}}
         if method == "server.files.metadata":
             return simulator.METADATA
+        if method == "server.files.list":
+            return self.files
         if method == "machine.system_info":
             return {"system_info": {"network": {"eth0": {"ip_addresses": [
                 {"family": "ipv4", "address": "192.0.2.33", "is_link_local": False}]}}}}
@@ -197,6 +200,27 @@ async def scenario(binary):
     print("Makro")
     check("Vorheizen ausgewaehlt", await pick(arduino, "Vorheizen"))
     check("G-Code geschickt", moonraker.called("printer.gcode.script") == [{"script": "M140 S60\nM104 S200"}])
+
+    print("Druck starten")
+    check("Dateiliste angefragt", {"root": "gcodes"} in moonraker.called("server.files.list"))
+    asked = len(moonraker.called("server.files.list"))
+    moonraker.files.append({"path": "neu.gcode", "modified": 1764900000.0, "size": 10})
+    await moonraker.notify("notify_filelist_changed", {"action": "create_file", "item": {"root": "gcodes", "path": "neu.gcode"}})
+    await asyncio.sleep(2.5)
+    check("Dateiliste nach Aenderung neu geholt", len(moonraker.called("server.files.list")) > asked)
+    check("Drucken ausgewaehlt", await pick(arduino, "Drucken"))
+    arduino.command("CW")
+    shown = await wait_for(arduino, lambda s: s.text[1].startswith(">neu"))
+    check("neueste Datei oben", shown.text[1].startswith(">neu"), shown.text)
+    arduino.command("CLICK")
+    shown = await wait_for(arduino, lambda s: "Druck starten?" in s.text[0])
+    check("Rueckfrage zum Druckstart", shown.text[0].startswith("Druck starten?") and ">Nein" in shown.text[3], shown.text)
+    arduino.command("CW")
+    await asyncio.sleep(0.4)
+    arduino.command("CLICK")
+    await asyncio.sleep(0.5)
+    check("Druck gestartet", moonraker.called("printer.print.start") == [{"filename": "neu.gcode"}],
+          moonraker.called("printer.print.start"))
 
     print("Stoerungen")
     await asyncio.sleep(2.5)

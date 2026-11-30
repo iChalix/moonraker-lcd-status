@@ -19,6 +19,9 @@ Release einen datierten Abschnitt.
 
 ### Neu
 
+* Menü „Drucken ›“: Druck über die Auswahl einer G-Code-Datei starten, mit
+  Rückfrage. Die neuesten Dateien stehen oben, Anzahl über
+  `[menu] print_files` (Standard 20), abschaltbar mit `print = no`.
 * Druckbares Gehäuse in `cad/` für 20×4-LCD, Drehgeber HW-040 und Arduino Nano,
   mit Halter und Dreh-Nutenstein für 3030- und 2020-Profil (FreeCAD-Skript,
   STEP, STL). Das fertige Gehäuse wird mit Schlüssellöchern im Deckel am
@@ -26,6 +29,12 @@ Release einen datierten Abschnitt.
 * Keilgehäuse für die schräge Front des Anycubic i3 Mega in `cad/i3mega/`:
   LCD, Drehgeber, Nano und Raspberry Pi 3B+ in einem Gehäuse, Rückwand mit
   Neodym-Magneten, bleibt unter dem Druckbett.
+
+### Behoben
+
+* Filament laden/entladen per Makro: `LOAD_FILAMENT`/`UNLOAD_FILAMENT` bekommen
+  die im Menü gewählte Temperatur als `TEMP=`. Bisher heizte ein Makro danach auf
+  seinen eigenen Standardwert um.
 
 ## [1.7.0] - 2026-11-27
 

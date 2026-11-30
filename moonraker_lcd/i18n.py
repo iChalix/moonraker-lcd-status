@@ -28,6 +28,7 @@ TEXTS = {
         "load": "Laden", "unload": "Entladen", "temperature": "Temperatur", "part_fan": "Bauteillüfter",
         "z_offset": "Z-Offset", "reset": "Zurücksetzen", "save": "Speichern",
         "bed_mesh": "Bed Mesh", "calibrate": "Kalibrieren", "load_profile": "Laden", "mesh_clear": "Mesh löschen",
+        "start_print": "Drucken", "start_question": "Druck starten?",
     },
     "en": {
         "standby": "ready", "busy": "busy", "printing": "printing", "paused": "paused",
@@ -54,6 +55,7 @@ TEXTS = {
         "load": "Load", "unload": "Unload", "temperature": "Temperature", "part_fan": "Part fan",
         "z_offset": "Z offset", "reset": "Reset", "save": "Save",
         "bed_mesh": "Bed mesh", "calibrate": "Calibrate", "load_profile": "Load", "mesh_clear": "Clear mesh",
+        "start_print": "Print file", "start_question": "Start print?",
     },
 }
 

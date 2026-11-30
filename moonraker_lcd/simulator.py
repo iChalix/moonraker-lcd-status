@@ -17,6 +17,15 @@ METADATA = {
 }
 
 
+#: Dateiliste wie von server.files.list
+FILES = [
+    {"path": FILENAME, "modified": 1764400000.0, "size": 1000000},
+    {"path": "Kalibrierung/Temperaturturm_PETG.gcode", "modified": 1764300000.0, "size": 800000},
+    {"path": "LCD-Gehaeuse_Deckel.gcode", "modified": 1764500000.0, "size": 2000000},
+    {"path": ".thumbs/alt.gcode", "modified": 1764600000.0, "size": 10},
+]
+
+
 def base_objects() -> dict:
     return {
         "webhooks": {"state": "ready", "state_message": "Printer is ready"},
@@ -42,11 +51,11 @@ def base_objects() -> dict:
     }
 
 
-def printing(progress: float) -> dict:
+def printing(progress: float, filename: str = FILENAME) -> dict:
     """Objekte eines laufenden Drucks bei ``progress`` (0..1)."""
     layer = max(1, int(progress * 200))
     return {
-        "print_stats": {"state": "printing", "filename": FILENAME, "print_duration": 4320 * progress,
+        "print_stats": {"state": "printing", "filename": filename, "print_duration": 4320 * progress,
                         "total_duration": 4320 * progress + 240, "filament_used": 4200 * progress,
                         "info": {"total_layer": 200, "current_layer": layer}},
         "virtual_sdcard": {"progress": progress, "file_position": int(progress * 1000000)},
@@ -68,6 +77,7 @@ class SimulatedClient:
         self.calls: list = []
         self.phase = "idle"
         self.progress = 0.0
+        self.filename = FILENAME
 
     def prepare(self) -> None:
         self.printer.hostname = "simulator"
@@ -76,6 +86,7 @@ class SimulatedClient:
         self.printer.set_online(True)
         self.printer.set_klippy("ready")
         self.printer.update_objects(base_objects())
+        self.printer.set_files(FILES)
         self.printer.update_proc_stats(
             {"cpu_temp": 51.5, "system_cpu_usage": {"cpu": 12.0},
              "system_memory": {"total": 1000, "used": 380}}
@@ -94,7 +105,7 @@ class SimulatedClient:
                 self.printer.set_metadata(FILENAME, METADATA)
             if self.phase == "printing":
                 self.progress += 0.004
-                self.printer.update_objects(printing(min(self.progress, 1.0)))
+                self.printer.update_objects(printing(min(self.progress, 1.0), self.filename))
                 if self.progress >= 1.0:
                     self.phase = "complete"
                     self.printer.update_objects({"print_stats": {"state": "complete"}})
@@ -168,6 +179,10 @@ class SimulatedClient:
             self.printer.update_objects({"print_stats": {"state": "paused"}})
         elif method == "printer.print.resume":
             self.phase = "printing"
+        elif method == "printer.print.start":
+            self.phase, self.progress, self.filename = "printing", 0.0, params["filename"]
+            self.printer.set_metadata(self.filename, METADATA)
+            self.printer.update_objects(printing(0.0, self.filename))
         elif method == "printer.print.cancel":
             self.phase = "cancelled"
             self.printer.update_objects({"print_stats": {"state": "cancelled"}})
