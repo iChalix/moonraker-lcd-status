@@ -102,6 +102,27 @@ Nutensteinen und Platzhaltern für Display, Drehgeber und Nano. Die FreeCAD-Date
 enthält zusätzlich die 2020-Variante (Halter, Nutensteine, Profil) als
 ausgeblendete Gruppe `Variante_2020`.
 
+#### Andere Optik: Modern und Sci-Fi
+
+Dasselbe Gehäuse gibt es in zwei weiteren Formen. Innen ist alles gleich (Bauteile,
+Halter, Material, Zusammenbau wie oben), nur die Außenseite unterscheidet sich.
+Jeder Ordner enthält alle Teile zum Drucken.
+
+| Variante | Ordner | Skript | Aussehen |
+|---|---|---|---|
+| Modern | [`cad/modern/`](cad/modern) | [`lcd_gehaeuse_modern.py`](cad/lcd_gehaeuse_modern.py) | große Eckradien, rund auslaufende Front- und Deckelkante, Fenster mit runden Ecken, Zierring um den Drehgeber |
+| Sci-Fi | [`cad/scifi/`](cad/scifi) | [`lcd_gehaeuse_scifi.py`](cad/lcd_gehaeuse_scifi.py) | kantig mit großen 45°-Schrägen oben rechts und unten links, Fasen, achteckiges Fenster, Zierrillen, dazu ein Sechskant-Knopf ([`knopf.stl`](cad/scifi/knopf.stl)) |
+
+Alle Rundungen, Schrägen und Rillen laufen zum Druckbett hin unter 45° aus, die
+Front druckt also weiterhin ohne Stützen. Bei der Sci-Fi-Variante sitzen die
+seitlichen Deckelschrauben links auf 22 und 49 mm, rechts auf 15 und 40 mm Höhe.
+
+Der Knopf passt auf eine 6-mm-D-Achse. Angenommen sind 13 mm Achse über dem
+Gewinde, davon 8 mm abgeflacht; die Werte (`SHAFT_LEN`, `D_LEN`) und den Sitz
+(`KNOB_FIT`) oben im Skript an den eigenen Drehgeber anpassen. Den Knopf mit der
+Oberseite auf das Bett legen. Eine Mutter auf dem Gewinde des Drehgebers ist nicht
+nötig und hätte unter dem Knopf auch keinen Platz.
+
 ### Gehäuse für den Anycubic i3 Mega
 
 Für einen auf Klipper umgebauten **Anycubic i3 Mega** liegt in

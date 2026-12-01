@@ -13,6 +13,12 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* Das Profil-Gehäuse gibt es zusätzlich in den Formen „Modern“ (`cad/modern/`,
+  große Radien) und „Sci-Fi“ (`cad/scifi/`, kantig mit Schrägen und Zierrillen,
+  mit Sechskant-Knopf für den Drehgeber). Innen gleich wie das bisherige Gehäuse.
+
 ## [1.9.0] - 2026-11-30
 
 ### Neu
