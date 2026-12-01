@@ -66,12 +66,13 @@ ENC_Z = 42.0          # Hoehe der Achse ueber dem Innenboden
 ENC_HOLE = 7.4        # Hals 7 mm (gemessen) + Spiel
 ENC_SINK = 1.0        # 45-Grad-Senkung um das Loch
 ENC_HEX = 11.0        # Sechseck-Rille um den Knopf (Umkreisradius)
-# Achse HW-040: 6 mm D-Achse. Hals (Gewinde) 7 mm ab Drehgebergehaeuse, Achse 13 mm
-# darueber, davon die oberen D_LEN mm abgeflacht - MESSEN
-SHAFT_D, SHAFT_LEN = 6.0, 13.0
+# Achse HW-040 (gemessen): 16 mm ab Drehgebergehaeuse, davon 7 mm Hals (Gewinde) und
+# 9 mm 6-mm-Achse, deren obere 6 mm abgeflacht sind (D-Achse)
+SHAFT_D, SHAFT_LEN = 6.0, 9.0
 NECK_D, NECK_LEN = 7.0, 7.0
 D_FLAT = 4.5          # Mass ueber Flaeche und Rundung
-D_LEN = 8.0
+D_LEN = 6.0
+D_TOL = 0.5           # D-Loch faengt so viel spaeter an als die Abflachung
 # Knopf (Sechskant, passt in die Sechseck-Rille)
 KNOB_R = 9.0          # Umkreisradius
 KNOB_GAP = 1.0        # Luft zur Front (Druckschalter des Drehgebers braucht Weg)
@@ -622,8 +623,8 @@ def make_knob():
     cuts.append(cyl(neck_r, V(ENC_X, y_bot + 0.01, ENC_Z), V(0, -1, 0), y_bot + NECK_LEN + 0.5 + 0.01))
     r = SHAFT_D / 2 + KNOB_FIT
     y_hole = y_end - 0.5
-    # runder Teil der Achse frei, D-Loch nur auf den oberen D_LEN - 1 mm (Toleranz der Flaechenlaenge)
-    cuts.append(cyl(r + 0.1, V(ENC_X, y_bot + 0.01, ENC_Z), V(0, -1, 0), y_bot - (y_end + D_LEN - 1.0)))
+    # runder Teil der Achse frei, D-Loch nur auf den oberen D_LEN - D_TOL mm
+    cuts.append(cyl(r + 0.1, V(ENC_X, y_bot + 0.01, ENC_Z), V(0, -1, 0), y_bot - (y_end + D_LEN - D_TOL)))
     hole = cyl(r, V(ENC_X, y_hole, ENC_Z), V(0, 1, 0), y_bot - y_hole + 0.01)
     flat = D_FLAT - SHAFT_D / 2 + KNOB_FIT
     hole = hole.common(box(ENC_X - r, ENC_X + r, y_hole, y_bot + 0.01, ENC_Z - r, ENC_Z + flat))

@@ -117,9 +117,10 @@ Alle Rundungen, Schrägen und Rillen laufen zum Druckbett hin unter 45° aus, di
 Front druckt also weiterhin ohne Stützen. Bei der Sci-Fi-Variante sitzen die
 seitlichen Deckelschrauben links auf 22 und 49 mm, rechts auf 15 und 40 mm Höhe.
 
-Der Knopf passt auf eine 6-mm-D-Achse. Angenommen sind 13 mm Achse über dem
-Gewinde, davon 8 mm abgeflacht; die Werte (`SHAFT_LEN`, `D_LEN`) und den Sitz
-(`KNOB_FIT`) oben im Skript an den eigenen Drehgeber anpassen. Den Knopf mit der
+Der Knopf passt auf eine 6-mm-D-Achse, wie sie der HW-040 hat: 16 mm ab
+Drehgebergehäuse, davon 7 mm Gewinde und 9 mm Achse, deren obere 6 mm abgeflacht
+sind. Für andere Drehgeber die Werte (`SHAFT_LEN`, `D_LEN`) und den Sitz
+(`KNOB_FIT`) oben im Skript anpassen. Den Knopf mit der
 Oberseite auf das Bett legen. Eine Mutter auf dem Gewinde des Drehgebers ist nicht
 nötig und hätte unter dem Knopf auch keinen Platz.
 
