@@ -102,9 +102,9 @@ Nutensteinen und Platzhaltern für Display, Drehgeber und Nano. Die FreeCAD-Date
 enthält zusätzlich die 2020-Variante (Halter, Nutensteine, Profil) als
 ausgeblendete Gruppe `Variante_2020`.
 
-#### Andere Optik: Modern und Sci-Fi
+#### Andere Optik: Modern, Sci-Fi und Konsole
 
-Dasselbe Gehäuse gibt es in zwei weiteren Formen. Innen ist alles gleich (Bauteile,
+Dasselbe Gehäuse gibt es in drei weiteren Formen. Innen ist alles gleich (Bauteile,
 Halter, Material, Zusammenbau wie oben), nur die Außenseite unterscheidet sich.
 Jeder Ordner enthält alle Teile zum Drucken.
 
@@ -112,12 +112,15 @@ Jeder Ordner enthält alle Teile zum Drucken.
 |---|---|---|---|
 | Modern | [`cad/modern/`](cad/modern) | [`lcd_gehaeuse_modern.py`](cad/lcd_gehaeuse_modern.py) | große Eckradien, rund auslaufende Front- und Deckelkante, Fenster mit runden Ecken, Zierring um den Drehgeber |
 | Sci-Fi | [`cad/scifi/`](cad/scifi) | [`lcd_gehaeuse_scifi.py`](cad/lcd_gehaeuse_scifi.py) | kantig mit großen 45°-Schrägen oben rechts und unten links, Fasen, achteckiges Fenster, Zierrillen, dazu ein Sechskant-Knopf ([`knopf.stl`](cad/scifi/knopf.stl)) |
+| Konsole | [`cad/konsole/`](cad/konsole) | [`lcd_gehaeuse_konsole.py`](cad/lcd_gehaeuse_konsole.py) | angelehnt an die Bedienfelder aus Star Trek (LCARS): Balken mit großen Bögen oben und unten links, Tasten-Felder, Ring um den Drehgeber, dazu ein runder Knopf ([`knopf.stl`](cad/konsole/knopf.stl)) |
 
 Alle Rundungen, Schrägen und Rillen laufen zum Druckbett hin unter 45° aus, die
 Front druckt also weiterhin ohne Stützen. Bei der Sci-Fi-Variante sitzen die
-seitlichen Deckelschrauben links auf 22 und 49 mm, rechts auf 15 und 40 mm Höhe.
+seitlichen Deckelschrauben links auf 22 und 49 mm, rechts auf 15 und 40 mm Höhe,
+bei der Konsole links auf 18 und 49 mm. Die Felder der Konsole sind als Rillen
+umrissen; wer die typischen Farben möchte, malt sie nach dem Druck aus.
 
-Der Knopf passt auf eine 6-mm-D-Achse, wie sie der HW-040 hat: 16 mm ab
+Beide Knöpfe passen auf eine 6-mm-D-Achse, wie sie der HW-040 hat: 16 mm ab
 Drehgebergehäuse, davon 7 mm Gewinde und 9 mm Achse, deren obere 6 mm abgeflacht
 sind. Für andere Drehgeber die Werte (`SHAFT_LEN`, `D_LEN`) und den Sitz
 (`KNOB_FIT`) oben im Skript anpassen. Den Knopf mit der
