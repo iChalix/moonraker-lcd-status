@@ -21,6 +21,12 @@ Release einen datierten Abschnitt.
 * Dritte Form „Konsole“ (`cad/konsole/`), angelehnt an die Star-Trek-Bedienfelder
   (LCARS), mit rundem Knopf.
 
+### Geändert
+
+* Halter der Profil-Gehäuse: Der Führungssteg ist an beiden Schrauben
+  ausgespart, damit Hammermuttern mit Führungshals passen (14 mm bei 2020,
+  16 mm bei 3030, `HNUT_LEN`). Gedruckte Dreh-Nutensteine passen weiterhin.
+
 ## [1.9.0] - 2026-11-30
 
 ### Neu

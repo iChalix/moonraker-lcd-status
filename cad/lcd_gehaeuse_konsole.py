@@ -132,12 +132,18 @@ PROFILES = {
     "3030": dict(PROFILE=30.0, SLOT_OPEN=8.2, SLOT_LIP=2.2, SLOT_INNER=16.5, SLOT_DEPTH=9.0,
                  SLOT_KEY=7.6, KEY_H=2.0,            # Fuehrungssteg in der Nut
                  TNUT_W=7.4, TNUT_T=4.0,             # Nutenstein: schmale Seite, Dicke
-                 BOLT="M5", BOLT_CLEAR=5.5, BOLT_HEAD=10.0, NUT_CORE=4.2),
+                 BOLT="M5", BOLT_CLEAR=5.5, BOLT_HEAD=10.0, NUT_CORE=4.2,
+                 HNUT_LEN=16.0),                     # Hammermutter: Laenge der Aussparung
     "2020": dict(PROFILE=20.0, SLOT_OPEN=6.2, SLOT_LIP=1.8, SLOT_INNER=11.0, SLOT_DEPTH=6.1,
                  SLOT_KEY=5.6, KEY_H=1.5,
                  TNUT_W=5.6, TNUT_T=3.0,             # M5 waere zu dick fuer 5,6 mm -> M4
-                 BOLT="M4", BOLT_CLEAR=4.5, BOLT_HEAD=8.5, NUT_CORE=3.3),
+                 BOLT="M4", BOLT_CLEAR=4.5, BOLT_HEAD=8.5, NUT_CORE=3.3,
+                 HNUT_LEN=14.0),
 }
+# Hammermuttern haben oben einen Fuehrungshals, der im Nutschlitz sitzt. Dort ist im
+# Fuehrungssteg des Halters eine Aussparung (HNUT_LEN lang, MESSEN: Laenge der Mutter
+# + 2 mm), dazu eine flache Mulde im Halter, falls der Hals etwas aus der Nut ragt.
+HNUT_PROUD = 0.6
 PROFILE_TYPE = "3030"  # Profil in der Baugruppe; Halter und Nutenstein werden fuer alle exportiert
 
 
@@ -544,6 +550,9 @@ def make_bracket_world():
     br = Part.Face(Part.makePolygon(pts)).extrude(V(BR_W, 0, 0))
     br = br.fuse(box(BR_X0, BR_X0 + BR_W, 0, KEY_H, PROFILE / 2 - SLOT_KEY / 2, PROFILE / 2 + SLOT_KEY / 2))
     for x in (LCD_CX - BOLT_SPACING / 2, LCD_CX + BOLT_SPACING / 2):
+        # Platz fuer den Hals einer Hammermutter (bei gedruckten Nutensteinen ohne Wirkung)
+        br = br.cut(box(x - HNUT_LEN / 2, x + HNUT_LEN / 2, -HNUT_PROUD, KEY_H + 1.0,
+                        PROFILE / 2 - SLOT_OPEN / 2 - 0.3, PROFILE / 2 + SLOT_OPEN / 2 + 0.3))
         br = br.cut(cyl(BOLT_CLEAR / 2, V(x, 3.0, PROFILE / 2), V(0, -1, 0), 10.0))
         br = br.cut(cyl(BOLT_HEAD / 2, V(x, -5.0, PROFILE / 2), V(0, -1, 0), 60.0))   # Schraubenkopf + Inbus
     return br.removeSplitter()
