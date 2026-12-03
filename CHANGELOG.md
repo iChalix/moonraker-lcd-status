@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-03
+
 ### Neu
 
 * Das Profil-Gehäuse gibt es zusätzlich in den Formen „Modern“ (`cad/modern/`,
