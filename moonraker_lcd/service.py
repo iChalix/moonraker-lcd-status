@@ -11,13 +11,15 @@ from .config import Config
 from .i18n import Translator
 from .moonraker import MoonrakerClient, NotConnected, RpcError
 from .printer import Printer
-from .serial_link import LcdLink, LinkError, WrongDevice
+from .serial_link import LcdLink, LinkError, PortMissing, WrongDevice
 from .ui import UI
 
 LOGGER = logging.getLogger(__name__)
 
 PING_INTERVAL = 8.0
 RECONNECT_DELAY = 3.0
+#: so lange muss eine Verbindung halten, damit die Pause wieder bei 3 s beginnt
+STABLE_SESSION = 30.0
 #: Makros duerfen dauern (Homing, Mesh) - das ist kein Fehler
 ACTION_TIMEOUT = 1800.0
 
@@ -54,20 +56,39 @@ class Display:
 
     async def run(self) -> None:
         self._wake = asyncio.Event()
+        failures = 0
         while True:
             delay = RECONNECT_DELAY
+            started = None
             try:
                 self.ident = await self.link.connect()
+                started = time.monotonic()
                 self._last_error = ""
                 await self._session()
             except WrongDevice as exc:
                 self._note(str(exc))
                 delay = self._config.serial.wrong_device_delay
+            except PortMissing as exc:
+                # nur ein Blick ins Dateisystem: schnell wieder da nach dem Anstecken
+                self._note(str(exc))
             except LinkError as exc:
                 self._note(str(exc))
+                if started is not None and time.monotonic() - started >= STABLE_SESSION:
+                    failures = 0
+                delay = self.retry_delay(failures)
+                failures += 1
             finally:
                 await self._shutdown_session()
             await asyncio.sleep(delay)
+
+    def retry_delay(self, failures: int) -> float:
+        """Pause nach ``failures`` Fehlschlaegen in Folge: 3, 6, 12 ... reconnect_max.
+
+        Ein haengender CH340 antwortet auf jeden Oeffnungsversuch mit USB-Fehlern.
+        Haengt er an einem einfachen Hub (z. B. FE1.1s), stoeren die auch die
+        Klipper-MCUs am selben Hub - bis zum Abbruch des Drucks.
+        """
+        return min(RECONNECT_DELAY * 2 ** min(failures, 16), self._config.serial.reconnect_max)
 
     def _note(self, message: str) -> None:
         if message != self._last_error:

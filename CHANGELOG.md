@@ -29,6 +29,15 @@ Release einen datierten Abschnitt.
 * Halter für 2020: Löcher für M5 (5,5 mm) statt M4, passend zu M5-Hammermuttern.
   M4-Schrauben in die gedruckten Nutensteine gehen weiterhin.
 
+### Behoben
+
+* Hängt der Display-Arduino (USB-Fehler `-71`/`-32`), versucht der Dienst nicht
+  mehr alle 3 s neu zu verbinden, sondern verdoppelt die Pause bis
+  `[serial] reconnect_max` (60 s). Die Dauerversuche hatten an einem einfachen
+  USB-Hub (FE1.1s) eine Klipper-MCU am selben Hub gestört und einen Druck
+  abgebrochen („Lost communication with MCU“). Ein abgesteckter Port wird
+  weiter alle 3 s geprüft. README: Hinweis zu einfachen Hubs.
+
 ## [1.9.0] - 2026-11-30
 
 ### Neu

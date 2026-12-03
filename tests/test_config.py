@@ -60,6 +60,7 @@ class ConfigTest(unittest.TestCase):
             "[display]\nrefresh_interval = 0.01\n", "[serial]\nbaudrate = schnell\n",
             "[menu_item A]\n", "[menu_item A]\ngcode = G28\npower_device = x\n", "[menu_item]\ngcode = G28\n",
             "[menu_item A]\ngcode = G28\nwhen = nie\n", "[menu]\ntimeout = 0\n", "kaputt",
+            "[serial]\nreconnect_max = 1\n",
         ):
             with self.assertRaises(config_module.ConfigError, msg=text):
                 load(text)

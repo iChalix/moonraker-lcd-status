@@ -29,6 +29,10 @@ class LinkError(RuntimeError):
     """Port nicht zu oeffnen oder Verbindung verloren."""
 
 
+class PortMissing(LinkError):
+    """Der Port existiert nicht (Arduino abgesteckt). Pruefen kostet keinen USB-Verkehr."""
+
+
 class WrongDevice(LinkError):
     """Am Port meldet sich kein Display-Arduino."""
 
@@ -61,7 +65,7 @@ class LcdLink:
 
     def _open_blocking(self):
         if not os.path.exists(self._config.port):
-            raise LinkError("%s ist nicht vorhanden" % self._config.port)
+            raise PortMissing("%s ist nicht vorhanden" % self._config.port)
         try:
             # exclusive: nie einen Port mitbenutzen, den z. B. Klipper offen hat
             return pyserial.Serial(

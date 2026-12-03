@@ -44,6 +44,9 @@ class SerialConfig:
     handshake_timeout: float = 8.0
     #: Pause nach einem Geraet ohne Kennung - vermutlich der falsche Port
     wrong_device_delay: float = 60.0
+    #: hoechste Pause zwischen Verbindungsversuchen; sie verdoppelt sich ab 3 s
+    #: bei jedem Fehlschlag, damit ein haengender Arduino den USB-Hub nicht flutet
+    reconnect_max: float = 60.0
 
 
 @dataclass
@@ -232,7 +235,7 @@ def _list(value: str) -> list:
 
 _SECTIONS = {
     "moonraker": {"url", "api_key", "api_key_file", "connect_timeout", "reconnect_min", "reconnect_max"},
-    "serial": {"port", "baudrate", "handshake_timeout", "wrong_device_delay"},
+    "serial": {"port", "baudrate", "handshake_timeout", "wrong_device_delay", "reconnect_max"},
     "display": {
         "language", "charset", "name", "pages", "auto_rotate", "page_timeout", "backlight_timeout",
         "refresh_interval", "reinit_interval", "clock_12h", "hide",
@@ -318,6 +321,7 @@ def _apply(cfg: Config, parser) -> None:
         s.baudrate = sec.getint("baudrate", s.baudrate)
         s.handshake_timeout = sec.getfloat("handshake_timeout", s.handshake_timeout)
         s.wrong_device_delay = sec.getfloat("wrong_device_delay", s.wrong_device_delay)
+        s.reconnect_max = sec.getfloat("reconnect_max", s.reconnect_max)
 
     if parser.has_section("display"):
         sec, d = parser["display"], cfg.display
@@ -437,5 +441,7 @@ def validate(cfg: Config) -> None:
         raise ConfigError("[menu] temperature_step muss zwischen 1 und 50 liegen")
     if cfg.serial.baudrate <= 0:
         raise ConfigError("[serial] baudrate muss > 0 sein")
+    if not 3 <= cfg.serial.reconnect_max <= 3600:
+        raise ConfigError("[serial] reconnect_max muss zwischen 3 und 3600 Sekunden liegen")
     if cfg.moonraker.reconnect_min <= 0 or cfg.moonraker.connect_timeout <= 0:
         raise ConfigError("[moonraker] Zeiten muessen > 0 sein")
