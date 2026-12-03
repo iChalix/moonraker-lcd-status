@@ -57,8 +57,9 @@ ragt hinten 10 mm unter das Profil, damit er genauso stabil ist wie der für 303
 
 Material: 8 M3-Gewindeeinsätze (Loch 4,0 mm), 4× M3×6 (Display), 4× M3×8
 (Klemmbügel, Halter), 4× M3×8 seitlich in den Deckel, 1× M3×30 (Nano-Klemme). Für das Profil 2× M5×12
-(3030) bzw. 2× M4×10 (2020) in die Nutensteine; statt der gedruckten Nutensteine
-gehen auch passende Hammermuttern. Für deren Führungshals hat der Halter an beiden
+(3030) bzw. 2× M4×10 (2020) in die gedruckten Nutensteine; statt der Nutensteine
+gehen auch passende Hammermuttern, bei 2020 mit M5×10. Die Löcher im Halter sind bei
+beiden Profilen für M5 (5,5 mm), M4 passt also ebenso. Für den Führungshals der Hammermuttern hat der Halter an beiden
 Schrauben eine Aussparung im Führungssteg (14 mm lang bei 2020, 16 mm bei 3030; für
 längere Muttern `HNUT_LEN` im Skript erhöhen).
 

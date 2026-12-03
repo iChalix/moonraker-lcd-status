@@ -26,6 +26,8 @@ Release einen datierten Abschnitt.
 * Halter der Profil-Gehäuse: Der Führungssteg ist an beiden Schrauben
   ausgespart, damit Hammermuttern mit Führungshals passen (14 mm bei 2020,
   16 mm bei 3030, `HNUT_LEN`). Gedruckte Dreh-Nutensteine passen weiterhin.
+* Halter für 2020: Löcher für M5 (5,5 mm) statt M4, passend zu M5-Hammermuttern.
+  M4-Schrauben in die gedruckten Nutensteine gehen weiterhin.
 
 ## [1.9.0] - 2026-11-30
 

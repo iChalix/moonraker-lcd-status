@@ -133,8 +133,8 @@ PROFILES = {
                  HNUT_LEN=16.0),                     # Hammermutter: Laenge der Aussparung
     "2020": dict(PROFILE=20.0, SLOT_OPEN=6.2, SLOT_LIP=1.8, SLOT_INNER=11.0, SLOT_DEPTH=6.1,
                  SLOT_KEY=5.6, KEY_H=1.5,
-                 TNUT_W=5.6, TNUT_T=3.0,             # M5 waere zu dick fuer 5,6 mm -> M4
-                 BOLT="M4", BOLT_CLEAR=4.5, BOLT_HEAD=8.5, NUT_CORE=3.3,
+                 TNUT_W=5.6, TNUT_T=3.0,             # gedruckter Nutenstein: M4 (M5 zu dick)
+                 BOLT="M5", BOLT_CLEAR=5.5, BOLT_HEAD=10.0, NUT_CORE=3.3,  # Halter: M5 (Hammermutter) oder M4
                  HNUT_LEN=14.0),
 }
 # Hammermuttern haben oben einen Fuehrungshals, der im Nutschlitz sitzt. Dort ist im
