@@ -321,7 +321,7 @@ async def wrong_device():
 
 
 class FakeEsp:
-    """Wie der ESP8266 in der Durchreiche: TCP <-> serieller Port des Sketches."""
+    """Netzwerk-Display aus TCP und dem Nano-Sketch am seriellen Port (gleiches Protokoll wie der ESP)."""
 
     def __init__(self, port):
         self.serial = pyserial.Serial(port, 57600, timeout=0)

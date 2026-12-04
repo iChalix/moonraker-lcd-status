@@ -1,8 +1,8 @@
 """Verbindung zum Display-Arduino mit Kennung und Quittungen.
 
 Seriell (USB) oder ueber das Netz: Bei ``port = listen://...`` wartet der Dienst
-auf eine TCP-Verbindung von einem ESP8266, der die Bytes 1:1 an den seriellen
-Anschluss des Arduino weiterreicht. Protokoll und Quittungen sind dieselben.
+auf eine TCP-Verbindung von einem ESP8266, der LCD und Drehgeber selbst steuert
+(arduino/MoonrakerLcdWifi). Protokoll und Quittungen sind dieselben.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ ACK_TIMEOUT = 0.5
 #: WLAN hat mehr Laufzeit-Schwankung als USB
 NET_ACK_TIMEOUT = 1.5
 ATTEMPTS = 3
-#: an den ESP: Verbindung beenden und die Druckerauswahl zeigen (nie an den Arduino)
+#: an den ESP: Verbindung beenden und die Druckerauswahl zeigen (nur uebers Netz)
 RELEASE = b"X"
 
 _PORT_ERRORS = (OSError, TypeError) + ((pyserial.SerialException,) if pyserial else ())

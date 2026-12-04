@@ -253,29 +253,42 @@ USB-Verkehr.
 
 ## Netzwerk-Display (ESP8266)
 
-Statt per USB kann das Display über WLAN laufen. Ein ESP8266 (z. B. Wemos
-D1 Mini oder D1 Mini Pro) sitzt neben dem Nano, der den unveränderten Sketch
-behält. Das Gehäuse muss dann nicht am Drucker hängen, und am Display lässt sich
-auswählen, welcher Drucker gezeigt wird.
+Statt per USB kann das Display über WLAN laufen. Dann steuert ein ESP8266
+(Wemos D1 Mini oder D1 Mini Pro) LCD und Drehgeber direkt, ein Nano ist nicht
+nötig. Das Gehäuse muss nicht am Drucker hängen, und am Display lässt sich
+auswählen, welcher Drucker gezeigt wird. Der ESP spricht mit dem Dienst dasselbe
+Protokoll wie der Nano über USB.
 
 ```
 moonraker-lcd (Pi A, listen://) ─┐
-                                 ├─ WLAN ─ ESP8266 ─ RX/TX ─ Nano ─ LCD + Drehgeber
+                                 ├─ WLAN ─ ESP8266 ─ LCD + Drehgeber
 moonraker-lcd (Pi B, listen://) ─┘
 ```
 
-**Verdrahtung** (Nano 5 V, ESP 3,3 V):
+**Verdrahtung** (Versorgung über den USB-Anschluss des ESP):
 
-| ESP8266 | Nano | |
+| Bauteil | Anschluss | D1 Mini (Pro) |
 |---|---|---|
-| D4 (GPIO2) | D0 (RX) | direkt |
-| D7 (GPIO13) | D1 (TX) | über Spannungsteiler: Nano D1 – 1 kΩ – ESP D7 – 2 kΩ – GND |
-| 5V | 5V | Versorgung über den USB-Anschluss des Nano |
-| G | GND | |
+| LCD (PCF8574) | VCC / GND | 5V / G |
+| | SDA | D2 (GPIO4) |
+| | SCL | D1 (GPIO5) |
+| Drehgeber | + / GND | **3V3** / G |
+| | CLK | D5 (GPIO14) |
+| | DT | D6 (GPIO12) |
+| | SW | D7 (GPIO13) |
+| Pegelwandler (optional) | LV | D0 (GPIO16, von der Firmware auf HIGH) |
 
-D8 (GPIO15) nicht verwenden: Der Pin muss beim Start LOW sein, der RX-Pin des
-Nano wird aber von seinem USB-Chip auf HIGH gezogen. Zum Flashen des Nano die
-Leitung an D0 abziehen.
+Die I2C-Platine am LCD zieht SDA und SCL meist mit 4,7 kΩ auf 5 V, der ESP
+verträgt offiziell nur 3,3 V. Sauber geht es auf eine von zwei Arten:
+
+* **Pegelwandler** (z. B. BSS138, 2 Kanäle): LV1/LV2 an D2/D1, HV1/HV2 an
+  SDA/SCL des LCD, HV an 5V, GND an G, LV an D0. D0 liefert die 3,3 V für die
+  LV-Seite, so bleibt der 3V3-Pin frei für den Drehgeber.
+* **Pullups umsetzen:** die beiden 4,7-kΩ-Widerstände der LCD-Platine (meist mit
+  „472“ bedruckt) entfernen und je 4,7 kΩ von D2 und D1 nach 3V3 setzen.
+
+Den Drehgeber an 3V3 anschließen, nicht an 5V: Seine Pullups hängen am Plus.
+D3, D4 und D8 frei lassen, sie bestimmen beim Start den Bootmodus.
 
 **ESP flashen:** Am einfachsten mit dem Skript; es braucht Podman oder Docker
 und läuft auch auf Macs mit Apple Silicon ohne Rosetta:
@@ -293,16 +306,18 @@ eindeutig, als dritten Wert angeben, z. B. `/dev/cu.usbserial-0001`.
 Alternativ in der Arduino-IDE: ESP8266-Core über den Boardverwalter installieren
 (URL `https://arduino.esp8266.com/stable/package_esp8266com_index.json`), Board
 „LOLIN(WEMOS) D1 mini Pro“ bzw. „… D1 mini (clone)“ wählen und
-[`arduino/MoonrakerLcdBridge`](arduino/MoonrakerLcdBridge/MoonrakerLcdBridge.ino)
+[`arduino/MoonrakerLcdWifi`](arduino/MoonrakerLcdWifi/MoonrakerLcdWifi.ino)
 hochladen. Auf Macs mit Apple Silicon braucht der Compiler dieses Cores Rosetta.
-Zusatzbibliotheken sind nicht nötig.
+Zusatzbibliotheken sind nicht nötig. Meldungen zur Fehlersuche gibt der ESP über
+USB mit 115200 Baud aus.
 
 **WLAN einrichten:** Beim ersten Start zeigt das Display „WLAN einrichten“ und
 den Namen des Einrichtungsnetzes `MoonrakerLCD-xxxxxx`. Mit dem Handy verbinden;
 die Seite öffnet sich von selbst (sonst `http://192.168.4.1`). Netz wählen,
 Passwort eingeben, speichern – der ESP startet neu. Später geht es über den
 Eintrag „WLAN einrichten“ am Ende der Druckerauswahl wieder; ein Klick bricht ab.
-Findet der ESP sein WLAN beim Start 30 s lang nicht, öffnet er das
+Ein Klick während „WLAN verbinden“ öffnet die Einrichtung sofort, etwa nach
+einem Wechsel des WLAN. Findet der ESP sein WLAN beim Start 30 s lang nicht, öffnet er das
 Einrichtungsnetz ebenfalls und wechselt von selbst zurück, sobald das WLAN wieder
 da ist.
 

@@ -44,9 +44,10 @@ Jeder Befehl wird quittiert, der Dienst wartet darauf:
 
 ## Netzwerk-Display (ESP8266)
 
-Bei `port = listen://` wartet der Dienst auf TCP-Port 7130. Der ESP reicht die
-Zeilen oben unverändert zwischen TCP und dem seriellen Anschluss des Arduino
-durch. Nur eine Nutzlast fängt er ab und gibt sie nie an den Arduino weiter:
+Bei `port = listen://` wartet der Dienst auf TCP-Port 7130. Der ESP
+(`arduino/MoonrakerLcdWifi`) steuert LCD und Drehgeber selbst und spricht über
+TCP dasselbe Protokoll wie der Nano über USB, Kennung `IMLS 1 esp-<Version> …`.
+Dazu kommt eine Nutzlast, die es nur übers Netz gibt:
 
 | Nutzlast | Bedeutung |
 |---|---|

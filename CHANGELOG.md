@@ -15,11 +15,12 @@ Release einen datierten Abschnitt.
 
 ### Neu
 
-* Netzwerk-Display: Ein ESP8266 neben dem Nano verbindet das Display per WLAN
-  (`arduino/MoonrakerLcdBridge`). Er sucht die Drucker im Netz (UDP-Broadcast),
-  zeigt eine Auswahl mit ihrem Zustand und reicht danach alles 1:1 durch. Beim
-  ersten Start öffnet er ein eigenes WLAN zum Einrichten. Der Nano-Sketch bleibt
-  unverändert.
+* Netzwerk-Display: Ein ESP8266 (Wemos D1 Mini / Mini Pro) steuert LCD und
+  Drehgeber direkt und verbindet sie per WLAN mit dem Dienst
+  (`arduino/MoonrakerLcdWifi`), ohne Nano. Er sucht die Drucker im Netz
+  (UDP-Broadcast) und zeigt eine Auswahl mit ihrem Zustand. Beim ersten Start
+  öffnet er ein eigenes WLAN zum Einrichten. Die USB-Variante mit dem Nano
+  bleibt unverändert.
 * `[serial] port = listen://[Adresse][:Port]`: Der Dienst wartet auf ein
   Netzwerk-Display (TCP 7130) und beantwortet die Suche (UDP 7131). USB-Ports
   funktionieren wie bisher.

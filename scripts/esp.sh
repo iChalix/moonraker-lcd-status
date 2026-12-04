@@ -1,5 +1,5 @@
 #!/bin/bash
-# ESP8266-Bruecke (arduino/MoonrakerLcdBridge) bauen und flashen.
+# ESP8266-Firmware (arduino/MoonrakerLcdWifi) bauen und flashen.
 #
 #   scripts/esp.sh build [BOARD]          im Container uebersetzen (podman oder docker)
 #   scripts/esp.sh flash [BOARD] [PORT]   mit esptool auf den angesteckten ESP schreiben
@@ -13,7 +13,7 @@
 set -eu
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SKETCH_DIR="${ROOT}/arduino/MoonrakerLcdBridge"
+SKETCH_DIR="${ROOT}/arduino/MoonrakerLcdWifi"
 IMAGE="docker.io/library/python:3.12-slim"
 VOLUME="moonraker-lcd-esp"
 CLI_VERSION="1.1.1"
@@ -28,7 +28,7 @@ case "$BOARD" in
     *) echo "unbekanntes Board: $BOARD (d1_mini_pro oder d1_mini)" >&2; exit 2 ;;
 esac
 OUT="${SKETCH_DIR}/build/${BOARD}"
-FIRMWARE="${OUT}/MoonrakerLcdBridge.ino.bin"
+FIRMWARE="${OUT}/MoonrakerLcdWifi.ino.bin"
 
 engine() {
     if command -v podman >/dev/null 2>&1; then echo podman
@@ -42,7 +42,7 @@ build() {
     # Werkzeuge und Core liegen im Volume und werden nur beim ersten Mal geladen.
     "$(engine)" run --rm \
         -v "${VOLUME}:/data" \
-        -v "${SKETCH_DIR}:/sketch/MoonrakerLcdBridge:ro" \
+        -v "${SKETCH_DIR}:/sketch/MoonrakerLcdWifi:ro" \
         -v "${OUT}:/out" \
         -e CLI_VERSION="$CLI_VERSION" -e CORE="$CORE" -e CORE_URL="$CORE_URL" -e BOARD="$BOARD" \
         "$IMAGE" sh -eu -c '
@@ -71,7 +71,7 @@ open(sys.argv[3], \"wb\").write(member)" "$CLI_VERSION" "$ARCH" "$CLI"
                 "$CLI" core install "$CORE" --additional-urls "$CORE_URL"
             fi
             "$CLI" compile --fqbn "esp8266:esp8266:$BOARD" --warnings all \
-                --build-path /tmp/build --output-dir /out /sketch/MoonrakerLcdBridge
+                --build-path /tmp/build --output-dir /out /sketch/MoonrakerLcdWifi
         '
     echo "Firmware: ${FIRMWARE}"
 }

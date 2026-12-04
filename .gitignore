@@ -11,5 +11,5 @@ moonraker-lcd-env/
 *.FCBak
 
 # ESP8266-Build (scripts/esp.sh)
-arduino/MoonrakerLcdBridge/build/
+arduino/MoonrakerLcdWifi/build/
 .esp-venv/
