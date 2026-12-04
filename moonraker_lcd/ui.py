@@ -36,7 +36,7 @@ MOVE_SPEEDS = (50, 100, 200, 300, 500, 1000, 1500, 2000, 3000, 4000, 5000, 6000,
 class Action:
     """Was der Dienst ausfuehren soll."""
 
-    kind: str  # rpc | gcode | power | print | refresh | back | submenu | edit | jog | step | speed | filament | ftemp | fan | zoffset | zstep
+    kind: str  # rpc | gcode | power | print | refresh | release | back | submenu | edit | jog | step | speed | filament | ftemp | fan | zoffset | zstep
     label: str
     method: str = ""
     payload: str = ""
@@ -335,6 +335,9 @@ class UI:
                 )
             )
         candidates.append(Action("submenu", t("system"), payload="system", when="display"))
+        if self._config.serial.listen:
+            # Netzwerk-Display: zurueck zur Druckerauswahl des ESP
+            candidates.append(Action("release", t("switch_printer"), when="display"))
         return [action for action in candidates if self._allowed(action)]
 
     def _system_actions(self) -> list:

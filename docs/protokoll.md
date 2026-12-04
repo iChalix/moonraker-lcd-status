@@ -42,6 +42,31 @@ Jeder Befehl wird quittiert, der Dienst wartet darauf:
 | `S` | kurz gedrückt |
 | `H` | lang gedrückt (0,8 s) |
 
+## Netzwerk-Display (ESP8266)
+
+Bei `port = listen://` wartet der Dienst auf TCP-Port 7130. Der ESP reicht die
+Zeilen oben unverändert zwischen TCP und dem seriellen Anschluss des Arduino
+durch. Nur eine Nutzlast fängt er ab und gibt sie nie an den Arduino weiter:
+
+| Nutzlast | Bedeutung |
+|---|---|
+| `X` | Dienst gibt das Display frei; der ESP trennt und zeigt seine Druckerauswahl. Keine Quittung |
+
+Der Dienst schickt `X` bei „Drucker wechseln“ und beim Beenden. Übers Netz
+wartet er auf Quittungen bis 1,5 s statt 0,5 s. Ein zweites Display wird
+abgewiesen, solange eines verbunden ist. Verbindet sich dasselbe Display (gleiche
+Adresse) neu, etwa nach einem WLAN-Aussetzer, ersetzt die neue Verbindung die alte.
+
+**Suche:** Der ESP sendet `MLCD?` als UDP-Broadcast an Port 7131. Jeder Dienst
+mit `listen://` antwortet direkt an den Absender:
+
+```
+MLCD|1|<TCP-Port>|<belegt 0/1>|<Name>|<Zustand>
+```
+
+Name und Zustand sind ASCII ohne `|`, höchstens 20 Zeichen, z. B.
+`MLCD|1|7130|0|Hypercube|druckt 45%`.
+
 ## Regeln
 
 - Vor der Kennung sendet der Dienst ausschließlich `?`. Kommt keine, schließt er

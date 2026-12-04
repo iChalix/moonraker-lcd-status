@@ -251,6 +251,94 @@ Antwortet der Arduino nicht mehr, versucht der Dienst es erst nach 3 s, dann nac
 verschwunden (abgesteckt), schaut er weiter alle 3 s nach, das kostet keinen
 USB-Verkehr.
 
+## Netzwerk-Display (ESP8266)
+
+Statt per USB kann das Display über WLAN laufen. Ein ESP8266 (z. B. Wemos
+D1 Mini oder D1 Mini Pro) sitzt neben dem Nano, der den unveränderten Sketch
+behält. Das Gehäuse muss dann nicht am Drucker hängen, und am Display lässt sich
+auswählen, welcher Drucker gezeigt wird.
+
+```
+moonraker-lcd (Pi A, listen://) ─┐
+                                 ├─ WLAN ─ ESP8266 ─ RX/TX ─ Nano ─ LCD + Drehgeber
+moonraker-lcd (Pi B, listen://) ─┘
+```
+
+**Verdrahtung** (Nano 5 V, ESP 3,3 V):
+
+| ESP8266 | Nano | |
+|---|---|---|
+| D4 (GPIO2) | D0 (RX) | direkt |
+| D7 (GPIO13) | D1 (TX) | über Spannungsteiler: Nano D1 – 1 kΩ – ESP D7 – 2 kΩ – GND |
+| 5V | 5V | Versorgung über den USB-Anschluss des Nano |
+| G | GND | |
+
+D8 (GPIO15) nicht verwenden: Der Pin muss beim Start LOW sein, der RX-Pin des
+Nano wird aber von seinem USB-Chip auf HIGH gezogen. Zum Flashen des Nano die
+Leitung an D0 abziehen.
+
+**ESP flashen:** Am einfachsten mit dem Skript; es braucht Podman oder Docker
+und läuft auch auf Macs mit Apple Silicon ohne Rosetta:
+
+```bash
+scripts/esp.sh build d1_mini_pro    # bzw. d1_mini
+scripts/esp.sh flash d1_mini_pro    # ESP per USB am Rechner
+```
+
+`build` übersetzt den Sketch in einem Linux-Container (beim ersten Mal werden
+arduino-cli und der ESP8266-Core in das Volume `moonraker-lcd-esp` geladen),
+`flash` schreibt ihn mit `esptool` auf den ESP. Findet es den USB-Port nicht
+eindeutig, als dritten Wert angeben, z. B. `/dev/cu.usbserial-0001`.
+
+Alternativ in der Arduino-IDE: ESP8266-Core über den Boardverwalter installieren
+(URL `https://arduino.esp8266.com/stable/package_esp8266com_index.json`), Board
+„LOLIN(WEMOS) D1 mini Pro“ bzw. „… D1 mini (clone)“ wählen und
+[`arduino/MoonrakerLcdBridge`](arduino/MoonrakerLcdBridge/MoonrakerLcdBridge.ino)
+hochladen. Auf Macs mit Apple Silicon braucht der Compiler dieses Cores Rosetta.
+Zusatzbibliotheken sind nicht nötig.
+
+**WLAN einrichten:** Beim ersten Start zeigt das Display „WLAN einrichten“ und
+den Namen des Einrichtungsnetzes `MoonrakerLCD-xxxxxx`. Mit dem Handy verbinden;
+die Seite öffnet sich von selbst (sonst `http://192.168.4.1`). Netz wählen,
+Passwort eingeben, speichern – der ESP startet neu. Später geht es über den
+Eintrag „WLAN einrichten“ am Ende der Druckerauswahl wieder; ein Klick bricht ab.
+Findet der ESP sein WLAN beim Start 30 s lang nicht, öffnet er das
+Einrichtungsnetz ebenfalls und wechselt von selbst zurück, sobald das WLAN wieder
+da ist.
+
+**Auf den Pis:** in der Konfiguration des Dienstes
+
+```ini
+[serial]
+port = listen://
+```
+
+Der Dienst wartet dann auf TCP-Port 7130 auf das Display und beantwortet
+Suchanfragen auf UDP-Port 7131. Soll ein USB-Display am Drucker bleiben, das
+Netzwerk-Display als zweite Instanz anlegen: `./install.sh --instance netz` und
+in `moonraker-lcd-netz.conf` `port = listen://` eintragen.
+
+**Bedienung:** Nach dem Start sucht der ESP alle paar Sekunden nach Diensten mit
+`listen://` und zeigt sie mit ihrem Zustand:
+
+```
+Drucker waehlen
+>Hypercube druckt 45%
+ BLV-Cube      bereit
+ WLAN einrichten
+```
+
+Drehen wählt, Klicken verbindet, langes Drücken sucht sofort neu. Ein Drucker
+mit ausgeschaltetem Pi erscheint nicht; ist er schon mit einem anderen Display
+verbunden, steht „belegt“ dahinter. Danach bedient man den Drucker wie gewohnt.
+Im Hauptmenü steht zusätzlich „Drucker wechseln“; es führt zurück zur Auswahl.
+Reißt die Verbindung ab (Drucker aus, WLAN weg), versucht der ESP es 15 s lang
+neu und zeigt dann die Auswahl. Angezeigt wird `[display] name`, sonst der
+Hostname.
+
+Die Suche ist ein UDP-Broadcast. ESP und Pis müssen deshalb im selben Netz
+liegen; aus einem getrennten Gäste- oder IoT-WLAN findet der ESP die Drucker nicht.
+
 ## Bedienung
 
 | Eingabe | Auf den Seiten | Im Menü |
@@ -353,7 +441,9 @@ when = always
 
 Für ein zweites Display oder einen zweiten Drucker:
 `./install.sh --instance name` legt einen eigenen Dienst mit eigener
-Konfiguration `moonraker-lcd-name.conf` an.
+Konfiguration `moonraker-lcd-name.conf` an. Moonraker startet nach einem Update
+nur die Dienste unter `managed_services` neu – den weiteren dort ergänzen, z. B.
+`managed_services: moonraker-lcd moonraker-lcd-name`.
 
 ## Updates über Moonraker
 

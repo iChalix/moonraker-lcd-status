@@ -1,10 +1,16 @@
-"""Serielle Verbindung zum Display-Arduino mit Kennung und Quittungen."""
+"""Verbindung zum Display-Arduino mit Kennung und Quittungen.
+
+Seriell (USB) oder ueber das Netz: Bei ``port = listen://...`` wartet der Dienst
+auf eine TCP-Verbindung von einem ESP8266, der die Bytes 1:1 an den seriellen
+Anschluss des Arduino weiterreicht. Protokoll und Quittungen sind dieselben.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import socket
 import time
 
 from . import protocol
@@ -18,7 +24,13 @@ except ImportError:  # pragma: no cover
     pyserial = None
 
 ACK_TIMEOUT = 0.5
+#: WLAN hat mehr Laufzeit-Schwankung als USB
+NET_ACK_TIMEOUT = 1.5
 ATTEMPTS = 3
+#: an den ESP: Verbindung beenden und die Druckerauswahl zeigen (nie an den Arduino)
+RELEASE = b"X"
+
+_PORT_ERRORS = (OSError, TypeError) + ((pyserial.SerialException,) if pyserial else ())
 
 
 class SerialUnavailable(RuntimeError):
@@ -35,6 +47,33 @@ class PortMissing(LinkError):
 
 class WrongDevice(LinkError):
     """Am Port meldet sich kein Display-Arduino."""
+
+
+class Released(LinkError):
+    """Das Netzwerk-Display wurde freigegeben (Drucker wechseln)."""
+
+
+class _NetPort:
+    """TCP-Verbindung mit den Methoden, die die Verbindung von pyserial nutzt."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self._sock = sock
+        # Befehl und Quittung sind winzig: ohne Nagle keine 40-ms-Verzoegerung
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        sock.settimeout(2.0)
+
+    def fileno(self) -> int:
+        return self._sock.fileno()
+
+    def read(self, size: int) -> bytes:
+        return self._sock.recv(size)
+
+    def write(self, data: bytes) -> None:
+        self._sock.sendall(data)
+
+    def close(self) -> None:
+        self._sock.close()
 
 
 class LcdLink:
@@ -56,6 +95,22 @@ class LcdLink:
         #: Arduino hat sich waehrend der Verbindung neu gemeldet (Reset)
         self.was_reset = False
         self._rejected: set = set()
+        self._listen = config.listen
+        self._server = None
+        self._accept_task = None
+        self._waiter = None
+        self._pending = None
+        #: Adresse des verbundenen Netzwerk-Displays
+        self.peer = ""
+
+    @property
+    def network(self) -> bool:
+        return self._listen is not None
+
+    @property
+    def busy(self) -> bool:
+        """Ein Netzwerk-Display ist verbunden (fuer die Suche der Displays)."""
+        return self._serial is not None
 
     @property
     def connected(self) -> bool:
@@ -74,13 +129,94 @@ class LcdLink:
         except (OSError, ValueError, pyserial.SerialException) as exc:
             raise LinkError("%s: %s" % (self._config.port, exc)) from exc
 
-    async def connect(self) -> protocol.Ident:
-        if pyserial is None:  # pragma: no cover
-            raise SerialUnavailable("Python-Paket 'pyserial' fehlt - bitte 'pip install pyserial'")
-        if not self._config.port:
-            raise LinkError("keine serielle Schnittstelle konfiguriert ([serial] port)")
+    # ------------------------------------------------------------------ Netzwerk
+
+    def _start_listening(self) -> None:
+        if self._server is not None:
+            return
+        host, port = self._listen
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        server = socket.socket(family, socket.SOCK_STREAM)
+        try:
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind((host, port))
+            server.listen(4)
+            server.setblocking(False)
+        except OSError as exc:
+            server.close()
+            raise LinkError("kann nicht auf %s:%d warten: %s" % (host, port, exc)) from exc
+        self._server = server
+        self._accept_task = asyncio.get_running_loop().create_task(self._accept_loop())
+        LOGGER.info("warte auf das Netzwerk-Display an %s:%d", host, port)
+
+    async def _accept_loop(self) -> None:
         loop = asyncio.get_running_loop()
-        self._serial = await loop.run_in_executor(None, self._open_blocking)
+        while True:
+            try:
+                conn, addr = await loop.sock_accept(self._server)
+            except OSError as exc:
+                LOGGER.warning("Netzwerk-Display: %s", exc)
+                await asyncio.sleep(1.0)
+                continue
+            if self._waiter is not None and not self._waiter.done():
+                self._waiter.set_result((conn, addr))
+            elif self._serial is None and self._pending is None:
+                self._pending = (conn, addr)
+            elif self._serial is not None and addr[0] == self.peer and self._pending is None:
+                # derselbe ESP nach einem WLAN-Aussetzer: die alte Verbindung ist tot
+                self._pending = (conn, addr)
+                self._fail("Display hat sich neu verbunden")
+            else:
+                # ein Display gleichzeitig; der ESP zeigt "belegt"
+                LOGGER.info("Netzwerk-Display von %s abgewiesen: schon eines verbunden", addr[0])
+                conn.close()
+
+    async def _accept(self):
+        self._start_listening()
+        if self._pending is not None:
+            pending, self._pending = self._pending, None
+            return pending
+        self._waiter = asyncio.get_running_loop().create_future()
+        try:
+            return await self._waiter
+        finally:
+            self._waiter = None
+
+    def stop(self) -> None:
+        """Nicht mehr auf Netzwerk-Displays warten (Dienstende)."""
+        if self._accept_task is not None:
+            self._accept_task.cancel()
+            self._accept_task = None
+        if self._pending is not None:
+            self._pending[0].close()
+            self._pending = None
+        if self._server is not None:
+            self._server.close()
+            self._server = None
+
+    async def release(self) -> None:
+        """Netzwerk-Display freigeben: der ESP zeigt wieder die Druckerauswahl."""
+        if self.network and self.connected:
+            try:
+                await self._write(protocol.encode(RELEASE))
+            except LinkError:
+                pass
+        await self.close()
+
+    # ------------------------------------------------------------------ Verbindung
+
+    async def connect(self) -> protocol.Ident:
+        loop = asyncio.get_running_loop()
+        if self.network:
+            conn, addr = await self._accept()
+            self.peer = addr[0]
+            self._serial = _NetPort(conn)
+        else:
+            if pyserial is None:  # pragma: no cover
+                raise SerialUnavailable("Python-Paket 'pyserial' fehlt - bitte 'pip install pyserial'")
+            if not self._config.port:
+                raise LinkError("keine serielle Schnittstelle konfiguriert ([serial] port)")
+            self._serial = await loop.run_in_executor(None, self._open_blocking)
         self._buffer = b""
         self._broken = ""
         self.was_reset = False
@@ -94,8 +230,9 @@ class LcdLink:
 
     async def _handshake(self) -> protocol.Ident:
         # Das Oeffnen startet den Arduino neu; er meldet sich danach von selbst.
+        # Uebers Netz startet nichts neu: gleich fragen.
         deadline = time.monotonic() + self._config.handshake_timeout
-        wait = min(2.0, self._config.handshake_timeout / 2)
+        wait = 0.2 if self.network else min(2.0, self._config.handshake_timeout / 2)
         while True:
             try:
                 return await asyncio.wait_for(asyncio.shield(self._ident_future), wait)
@@ -113,12 +250,13 @@ class LcdLink:
 
     async def close(self) -> None:
         port, self._serial = self._serial, None
+        self.peer = ""
         if port is None:
             return
         loop = asyncio.get_running_loop()
         try:
             loop.remove_reader(port.fileno())
-        except (OSError, ValueError, pyserial.SerialException):
+        except _PORT_ERRORS + (ValueError,):
             pass
         try:
             await loop.run_in_executor(None, port.close)
@@ -133,7 +271,7 @@ class LcdLink:
         try:
             # Nachrichten sind kuerzer als jeder Sendepuffer, das blockiert nicht
             self._serial.write(data)
-        except (OSError, pyserial.SerialException) as exc:
+        except _PORT_ERRORS as exc:
             raise LinkError("Schreibfehler: %s" % exc) from exc
 
     async def send(self, payload: bytes) -> bool:
@@ -148,7 +286,9 @@ class LcdLink:
             self._ack_future = asyncio.get_running_loop().create_future()
             await self._write(data)
             try:
-                reply = await asyncio.wait_for(self._ack_future, ACK_TIMEOUT)
+                reply = await asyncio.wait_for(
+                    self._ack_future, NET_ACK_TIMEOUT if self.network else ACK_TIMEOUT
+                )
             except asyncio.TimeoutError:
                 reply = b""
                 if self._broken:
@@ -176,7 +316,7 @@ class LcdLink:
             chunk = port.read(256)
             if not chunk:
                 raise OSError("Geraet getrennt")
-        except (OSError, TypeError, pyserial.SerialException) as exc:
+        except _PORT_ERRORS as exc:
             self._fail("Lesefehler: %s" % exc)
             return
         self._buffer += chunk
@@ -195,7 +335,7 @@ class LcdLink:
         self._broken = reason
         try:
             asyncio.get_running_loop().remove_reader(self._serial.fileno())
-        except (OSError, ValueError, pyserial.SerialException):
+        except _PORT_ERRORS + (ValueError,):
             pass
         self._on_event(b"")
 

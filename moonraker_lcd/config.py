@@ -9,6 +9,32 @@ from dataclasses import dataclass, field
 from .i18n import LANGUAGES
 from .screen import CHARSETS
 
+#: ``port = listen://[Adresse][:Port]``: auf ein Netzwerk-Display (ESP8266) warten
+LISTEN_SCHEME = "listen://"
+LISTEN_PORT = 7130
+
+
+def parse_listen(port: str):
+    """``(Adresse, Port)`` fuer ``listen://...``, sonst ``None`` (serieller Port).
+
+    Leere Adresse bedeutet alle Schnittstellen, fehlender Port 7130.
+    """
+    if not port.startswith(LISTEN_SCHEME):
+        return None
+    rest = port[len(LISTEN_SCHEME):].strip("/")
+    host, sep, number = rest.rpartition(":")
+    if not sep:
+        host, number = rest, ""
+    host = host.strip("[]") or "0.0.0.0"
+    try:
+        value = int(number) if number else LISTEN_PORT
+    except ValueError:
+        raise ConfigError("[serial] port: ungueltige Portnummer in %r" % port) from None
+    if not 1 <= value <= 65535:
+        raise ConfigError("[serial] port: Portnummer ausserhalb 1..65535 in %r" % port)
+    return host, value
+
+
 #: Suchreihenfolge, wenn kein --config angegeben wird
 DEFAULT_CONFIG_PATHS = (
     "~/printer_data/config/moonraker-lcd.conf",
@@ -47,6 +73,11 @@ class SerialConfig:
     #: hoechste Pause zwischen Verbindungsversuchen; sie verdoppelt sich ab 3 s
     #: bei jedem Fehlschlag, damit ein haengender Arduino den USB-Hub nicht flutet
     reconnect_max: float = 60.0
+
+    @property
+    def listen(self):
+        """``(Adresse, Port)`` bei einem Netzwerk-Display, sonst ``None``."""
+        return parse_listen(self.port)
 
 
 @dataclass
@@ -179,7 +210,8 @@ class Config:
         lines = [
             "Konfiguration: %s" % self.source,
             "  Moonraker : %s" % self.moonraker.url,
-            "  Serial    : %s @ %d Baud" % (self.serial.port or "<nicht gesetzt>", self.serial.baudrate),
+            ("  Netzwerk  : wartet auf das Display an %s:%d" % self.serial.listen) if self.serial.listen
+            else "  Serial    : %s @ %d Baud" % (self.serial.port or "<nicht gesetzt>", self.serial.baudrate),
             "  Sprache   : %s (Zeichensatz %s)" % (self.display.language, self.display.charset),
             "  Seiten    : %s" % ", ".join(self.display.pages),
             "  Drehgeber : %s" % ("ja" if self.encoder.enabled else "nein"),
@@ -443,5 +475,6 @@ def validate(cfg: Config) -> None:
         raise ConfigError("[serial] baudrate muss > 0 sein")
     if not 3 <= cfg.serial.reconnect_max <= 3600:
         raise ConfigError("[serial] reconnect_max muss zwischen 3 und 3600 Sekunden liegen")
+    cfg.serial.listen  # prueft listen://-Adressen
     if cfg.moonraker.reconnect_min <= 0 or cfg.moonraker.connect_timeout <= 0:
         raise ConfigError("[moonraker] Zeiten muessen > 0 sein")

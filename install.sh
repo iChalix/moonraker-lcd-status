@@ -94,6 +94,8 @@ fi
 CONFIGURED_PORT="$(sed -n 's/^port[[:space:]]*=[[:space:]]*//p' "$CONFIG_FILE" | head -n 1 | sed 's/[[:space:]]*#.*$//')"
 PORT_OK=0
 if [ -n "$CONFIGURED_PORT" ] && [ -e "$CONFIGURED_PORT" ]; then PORT_OK=1; fi
+# Netzwerk-Display (ESP8266): der Dienst wartet auf die Verbindung
+case "$CONFIGURED_PORT" in listen://*) PORT_OK=1 ;; esac
 
 "${VENV_DIR}/bin/python" -m moonraker_lcd --config "$CONFIG_FILE" config
 
@@ -103,6 +105,7 @@ if [ "$PORT_OK" = "0" ]; then
     echo "zeigt auf kein vorhandenes Geraet (aktuell: '${CONFIGURED_PORT}')."
     echo "So findest du den richtigen Eintrag: Arduino abziehen, Befehl ausfuehren,"
     echo "Arduino anstecken, nochmals ausfuehren - der neue Eintrag ist es."
+    echo "Fuer ein Netzwerk-Display (ESP8266) stattdessen: port = listen://"
     echo
     "${VENV_DIR}/bin/python" -m moonraker_lcd --config "$CONFIG_FILE" ports || true
 fi

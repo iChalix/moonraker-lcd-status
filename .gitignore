@@ -9,3 +9,7 @@ moonraker-lcd-env/
 
 # FreeCAD-Sicherungskopien
 *.FCBak
+
+# ESP8266-Build (scripts/esp.sh)
+arduino/MoonrakerLcdBridge/build/
+.esp-venv/

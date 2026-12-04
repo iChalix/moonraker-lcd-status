@@ -14,9 +14,14 @@ class StopLoop(Exception):
 class FakeLink:
     """Liefert nacheinander die vorgegebenen Ergebnisse von ``connect``."""
 
+    network = False
+
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.connected = False
+
+    def stop(self):
+        pass
 
     async def connect(self):
         outcome = self.outcomes.pop(0)

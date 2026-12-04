@@ -20,9 +20,10 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import arduino_host
+import serial as pyserial
 import websockets
 
-from moonraker_lcd import simulator
+from moonraker_lcd import discovery, simulator
 from moonraker_lcd.config import Config, MenuItemConfig
 from moonraker_lcd.serial_link import LcdLink, WrongDevice, LinkError
 from moonraker_lcd.service import Service
@@ -119,10 +120,10 @@ def make_config(arduino, moonraker):
     return config
 
 
-async def pick(arduino, label):
+async def pick(arduino, label, steps=12):
     """Ueber den Drehgeber einen Menuepunkt waehlen."""
     arduino.command("CLICK")
-    for _ in range(12):
+    for _ in range(steps):
         await asyncio.sleep(0.6)
         rows = arduino.show().text
         if any(row.startswith(">" + label) for row in rows):
@@ -319,11 +320,98 @@ async def wrong_device():
         check("fehlender Port", "nicht vorhanden" in str(exc))
 
 
+class FakeEsp:
+    """Wie der ESP8266 in der Durchreiche: TCP <-> serieller Port des Sketches."""
+
+    def __init__(self, port):
+        self.serial = pyserial.Serial(port, 57600, timeout=0)
+        self.released = False
+        self.closed = asyncio.Event()
+
+    async def bridge(self, tcp_port):
+        loop = asyncio.get_running_loop()
+        reader, writer = await asyncio.open_connection("127.0.0.1", tcp_port)
+
+        def from_arduino():
+            data = self.serial.read(256)
+            if data:
+                writer.write(data)
+
+        loop.add_reader(self.serial.fileno(), from_arduino)
+        try:
+            while True:
+                line = await reader.readline()
+                if not line:
+                    break
+                if line == b"X*58\n":
+                    self.released = True
+                    break
+                self.serial.write(line)
+        finally:
+            loop.remove_reader(self.serial.fileno())
+            writer.close()
+            self.closed.set()
+
+    def close(self):
+        self.serial.close()
+
+
+async def network(binary):
+    """Netzwerk-Display: Dienst wartet auf listen://, ESP verbindet sich."""
+    print("Netzwerk-Display (listen://)")
+    import socket
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        tcp_port = probe.getsockname()[1]
+    moonraker = FakeMoonraker()
+    arduino = arduino_host.Arduino(binary)
+    server = await websockets.serve(moonraker.handler, "127.0.0.1", 0)
+    moonraker.port = server.sockets[0].getsockname()[1]
+    config = make_config(arduino, moonraker)
+    config.serial.port = "listen://127.0.0.1:%d" % tcp_port
+    service = Service(config)
+    task = asyncio.ensure_future(service.run())
+    await asyncio.sleep(0.5)
+
+    answer = discovery.parse_answer(service._discovery_answer())
+    check("Suchantwort vor der Verbindung", answer["port"] == tcp_port and not answer["busy"], answer)
+
+    esp = FakeEsp(arduino.port)
+    bridge = asyncio.ensure_future(esp.bridge(tcp_port))
+    shown = await wait_for(arduino, lambda s: "bereit" in s.text[0])
+    check("Anzeige ueber das Netz", shown.text[0] == "testdrucker   bereit", shown.text)
+    answer = discovery.parse_answer(service._discovery_answer())
+    check("Suchantwort: belegt", answer["busy"] and answer["status"] == "bereit", answer)
+
+    check("Menuepunkt Drucker wechseln", await pick(arduino, "Drucker wechseln", 30))
+    await asyncio.wait_for(esp.closed.wait(), 5)
+    check("ESP bekommt X und gibt frei", esp.released)
+    await asyncio.sleep(0.5)
+    check("Dienst wieder frei", not service.display.link.busy)
+
+    print("Netzwerk-Display: zweite Verbindung")
+    bridge = asyncio.ensure_future(esp.bridge(tcp_port))
+    arduino.command("CLICK")  # Menue zu, falls noch offen
+    shown = await wait_for(arduino, lambda s: "bereit" in s.text[0])
+    check("neu verbunden", shown.text[0] == "testdrucker   bereit", shown.text)
+
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.wait_for(esp.closed.wait(), 5)
+    check("Dienstende gibt das Display frei", esp.released)
+    esp.close()
+    server.close()
+    await server.wait_closed()
+    arduino.close()
+
+
 async def main():
     with arduino_host.temporary_directory() as directory:
         binary = arduino_host.build(directory)
         await scenario(binary)
         await sigterm(binary)
+        await network(binary)
     await wrong_device()
 
 

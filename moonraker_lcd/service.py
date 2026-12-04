@@ -6,12 +6,12 @@ import asyncio
 import logging
 import time
 
-from . import describe, protocol, screen
+from . import describe, discovery, protocol, screen
 from .config import Config
 from .i18n import Translator
 from .moonraker import MoonrakerClient, NotConnected, RpcError
 from .printer import Printer
-from .serial_link import LcdLink, LinkError, PortMissing, WrongDevice
+from .serial_link import LcdLink, LinkError, PortMissing, Released, WrongDevice
 from .ui import UI
 
 LOGGER = logging.getLogger(__name__)
@@ -35,6 +35,7 @@ class Display:
         self._wake = None
         self._last_error = ""
         self._reinit = False
+        self._release = False
         self.ident = None
 
     def wake(self) -> None:
@@ -56,6 +57,12 @@ class Display:
 
     async def run(self) -> None:
         self._wake = asyncio.Event()
+        try:
+            await self._run()
+        finally:
+            self.link.stop()
+
+    async def _run(self) -> None:
         failures = 0
         while True:
             delay = RECONNECT_DELAY
@@ -65,6 +72,9 @@ class Display:
                 started = time.monotonic()
                 self._last_error = ""
                 await self._session()
+            except Released:
+                LOGGER.info("Netzwerk-Display freigegeben")
+                delay = 0.2
             except WrongDevice as exc:
                 self._note(str(exc))
                 delay = self._config.serial.wrong_device_delay
@@ -77,6 +87,9 @@ class Display:
                     failures = 0
                 delay = self.retry_delay(failures)
                 failures += 1
+                if self.link.network:
+                    # das Warten auf die naechste Verbindung kostet nichts
+                    delay = 0.2
             finally:
                 await self._shutdown_session()
             await asyncio.sleep(delay)
@@ -98,7 +111,10 @@ class Display:
     async def _shutdown_session(self) -> None:
         """Beim Beenden das Display dunkel schalten, dann schliessen."""
         try:
-            if self.link.connected:
+            if self.link.network:
+                # der ESP zeigt dann seine Druckerauswahl
+                await asyncio.wait_for(self.link.release(), 2.0)
+            elif self.link.connected:
                 await asyncio.wait_for(self._darken(), 2.0)
         except (LinkError, asyncio.TimeoutError):
             pass
@@ -122,7 +138,8 @@ class Display:
     async def _session(self) -> None:
         ident = self.ident
         LOGGER.info(
-            "Display verbunden: %dx%d, Sketch %s (Protokoll %d), LCD %s",
+            "Display verbunden%s: %dx%d, Sketch %s (Protokoll %d), LCD %s",
+            " ueber %s" % self.link.peer if self.link.peer else "",
             ident.cols, ident.rows, ident.sketch, ident.protocol,
             "auf 0x%02X" % ident.address if ident.lcd_found else "NICHT GEFUNDEN",
         )
@@ -134,6 +151,9 @@ class Display:
         await self._upload_glyphs()
         last_sent = last_init = time.monotonic()
         while True:
+            if self._release:
+                self._release = False
+                raise Released("Drucker wechseln")
             if self.link.was_reset:
                 LOGGER.info("Arduino wurde neu gestartet - Display wird neu aufgebaut")
                 self.link.was_reset = False
@@ -178,6 +198,12 @@ class Display:
         self._reinit = True
         self.wake()
 
+    def release(self) -> None:
+        """Netzwerk-Display freigeben (Menuepunkt "Drucker wechseln")."""
+        if self.link.network:
+            self._release = True
+            self.wake()
+
 
 async def run_tasks(coroutines) -> None:
     tasks = [asyncio.ensure_future(coroutine) for coroutine in coroutines]
@@ -211,11 +237,23 @@ class Service:
         LOGGER.info("Moonraker-LCD-Status %s startet", describe())
         LOGGER.info("%s", self.config.describe())
         try:
-            await run_tasks([self.client.run(), self.display.run()])
+            tasks = [self.client.run(), self.display.run()]
+            if self.config.serial.listen:
+                tasks.append(discovery.serve(self._discovery_answer))
+            await run_tasks(tasks)
         finally:
             for task in list(self._actions):
                 task.cancel()
             LOGGER.info("Dienst beendet")
+
+    def _discovery_answer(self) -> bytes:
+        printer, phase = self.printer, self.printer.phase
+        status = self.translate(phase.value)
+        if phase.active:
+            status += " %d%%" % int(printer.progress * 100)
+        return discovery.answer(
+            self.config.serial.listen[1], self.display.link.busy, printer.display_name, status
+        )
 
     def _on_action(self, action) -> None:
         task = asyncio.ensure_future(self._perform(action))
@@ -226,6 +264,9 @@ class Service:
         LOGGER.info("Menue: %s", action.label)
         if action.kind == "refresh":
             self.display.refresh()
+            return
+        if action.kind == "release":
+            self.display.release()
             return
         if action.kind == "gcode":
             method, params = "printer.gcode.script", {"script": action.payload}
