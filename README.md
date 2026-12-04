@@ -171,6 +171,21 @@ dahinter verläuft allerdings das Aluprofil. Ist der Empfang schwach, eine exter
 Antenne am U.FL-Anschluss nutzen (beim Pro muss dafür die Antennenbrücke
 umgelötet werden).
 
+#### Tischhalter
+
+Wer das Display nicht am Drucker, sondern auf dem Tisch haben will (etwa das
+Netzwerk-Display), druckt [`tischhalter.stl`](cad/tischhalter.stl). Er passt zu allen
+vier Gehäuseformen, mit Nano- und mit D1-Deckel. Das Gehäuse hängt daran wie am
+Profilhalter: zwei M3-Gewindeeinsätze in die Anlageplatte einschmelzen und 2× M3×8
+(Kopf höchstens 6 mm) so weit eindrehen, dass unter dem Kopf etwa 2,6 mm Luft
+bleiben. Dann das Gehäuse mit den Schlüssellöchern einhängen.
+
+Das Display steht 20° nach hinten geneigt. Die Unterkante sitzt 40 mm über dem Tisch,
+damit der USB-Stecker unten Platz hat. Der Halter ist 60 × 64 × 101 mm groß und wird
+so gedruckt, wie er steht, ohne Stützen. Neigung und Höhe lassen sich im Skript
+ändern (`TABLE_TILT`, `TABLE_CLEAR`). Kleine Gummifüße unter der Fußplatte
+verhindern das Rutschen beim Drehen.
+
 ### Gehäuse für den Anycubic i3 Mega
 
 Für einen auf Klipper umgebauten **Anycubic i3 Mega** liegt in

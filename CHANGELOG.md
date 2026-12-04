@@ -20,6 +20,8 @@ Release einen datierten Abschnitt.
   dazu ein Rahmen (`d1_rahmen.stl`), der den D1 hält, und ein Klemmsteg
   (`pegelwandler_klemme.stl`) für den Pegelwandler. Beide werden in
   Gewindeeinsätze im Deckel geschraubt.
+* Tischhalter (`cad/tischhalter.stl`) für alle Gehäuseformen: Das Gehäuse hängt
+  mit den Schlüssellöchern daran und steht 20° geneigt auf dem Tisch.
 
 ### Geändert
 

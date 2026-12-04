@@ -120,6 +120,15 @@ BOLT_SPACING = 30.0   # Abstand der beiden Schrauben ins Profil
 KEY_HEAD = 6.6        # grosses Loch (Kopf M3 Zylinder/Linse bis 6 mm)
 KEY_TRAVEL = 7.5      # Weg vom grossen Loch bis zur Endlage
 SCREW_HEAD = (5.5, 3.0)                # Kopf M3 (Durchmesser, Hoehe) fuer die Kontrolle
+# Tischhalter: Das Gehaeuse haengt mit denselben Schluesselloechern wie am Halter auf
+# zwei M3-Schrauben, nur steht es auf dem Tisch. Passt zu allen vier Gehaeuseformen.
+TABLE_TILT = 20.0     # Neigung nach hinten (Grad)
+TABLE_CLEAR = 40.0    # Unterkante des Deckels ueber dem Tisch (Platz fuer USB-Stecker und Kabel)
+TABLE_PLATE = 5.0     # Dicke der Anlageplatte
+TABLE_TOP = 62.0      # Oberkante der Anlageplatte (Gehaeuse-z)
+TABLE_BASE = 4.0      # Dicke der Fussplatte
+TABLE_TOE = 25.0      # Fuss reicht so weit vor die Unterkante des Deckels
+TABLE_HEEL = 12.0     # und so weit hinter die Oberkante der Anlageplatte
 # Profilvarianten. Gedruckter Dreh-Nutenstein (statt Hammermutter): durch den Schlitz
 # stecken, 90 Grad drehen; die Schraube schneidet ihr Gewinde selbst.
 # MESSEN am eigenen Profil: SLOT_OPEN (Schlitzbreite), SLOT_LIP (Dicke der Nutstege),
@@ -562,6 +571,50 @@ def d1_dummies():
     return d
 
 
+# ------------------------------------------------------------------ Tischhalter
+# Tischkoordinaten: x wie Gehaeuse, y nach hinten, z nach oben, Tisch bei z = 0.
+def case_to_table():
+    rot = Rotation(V(1, 0, 0), -TABLE_TILT)
+    low = rot.multVec(V(0, IN_D + LID, -WALL))          # tiefster Punkt: Deckel unten
+    return Placement(V(0, -low.y, TABLE_CLEAR - low.z), rot)
+
+
+def make_table_stand():
+    """Tischhalter in Tischkoordinaten (so wird er auch gedruckt): Anlageplatte am
+    Deckel mit zwei Gewindeeinsaetzen, darunter eine senkrechte Wand, Fussplatte und
+    drei Stege. Alle Flaechen hoechstens 20 Grad aus der Senkrechten."""
+    c2t = case_to_table()
+    m = c2t.toMatrix()
+    x0, x1 = LCD_CX - BR_W / 2, LCD_CX + BR_W / 2
+    yb = IN_D + LID
+    pt = lambda y, z: c2t.multVec(V(0, y, z))
+    cbot = pt(yb, -WALL)
+    rbot = pt(yb + TABLE_PLATE, -WALL)
+    rtop = pt(yb + TABLE_PLATE, TABLE_TOP)
+    plate = box(x0, x1, yb, yb + TABLE_PLATE, -WALL, TABLE_TOP)
+    plate.transformShape(m)
+    heel = rtop.y + TABLE_HEEL
+    parts = [plate,
+             box(x0, x1, cbot.y - TABLE_TOE, heel, 0, TABLE_BASE),
+             box(x0, x1, cbot.y, rbot.y + 0.01, 0, cbot.z)]           # Wand bis unter die Platte
+    poly = [V(0, cbot.y, 0), V(0, cbot.y, cbot.z), V(0, rtop.y, rtop.z), V(0, heel, 0)]
+    web = Part.Face(Part.makePolygon(poly + [poly[0]]))
+    for xa, w in ((x0, 4.0), (LCD_CX - 5.0, 10.0), (x1 - 4.0, 4.0)):
+        parts.append(web.copy().translate(V(xa, 0, 0)).extrude(V(w, 0, 0)))
+    stand = fuse(parts)
+    for z in BR_SCREW_Z:
+        hole = cyl(INSERT_D / 2, V(LCD_CX, yb - 0.1, z), V(0, 1, 0), INSERT_DEPTH + 0.1)
+        hole.transformShape(m)
+        stand = stand.cut(hole)
+    return stand.removeSplitter()
+
+
+def table_stand_in_case():
+    s = make_table_stand()
+    s.transformShape(case_to_table().inverse().toMatrix())
+    return s
+
+
 # ------------------------------------------------------------------ Halter
 # Welt: X wie Gehaeuse, Y zum Profil hin, Z oben. Profilflaeche bei Y = 0,
 # Profil bei Y = 0..30, Z = 0..30. Das Gehaeuse liegt bei Y < 0.
@@ -722,7 +775,7 @@ COLORS = {
     "D1_Leisten": (0.10, 0.10, 0.10), "D1_Dupont": (0.10, 0.10, 0.10), "D1_Schrauben": (0.70, 0.70, 0.72),
     "Pegelwandler": (0.45, 0.15, 0.60), "Pegelwandler_Klemme": (0.85, 0.45, 0.10),
     "Pegelwandler_Leisten": (0.10, 0.10, 0.10), "Pegelwandler_Dupont": (0.10, 0.10, 0.10),
-    "Pegelwandler_Schraube": (0.70, 0.70, 0.72),
+    "Pegelwandler_Schraube": (0.70, 0.70, 0.72), "Tischhalter": (0.85, 0.45, 0.10),
 }
 
 
@@ -841,6 +894,17 @@ def build(export=True):
     d1_parts.update(d1)
     report["kollisionen_d1"] = collisions(d1_parts, dict(base_dum, **d1_dum))
     report["solid_ok_d1"] = {n: (len(s.Solids), s.isValid()) for n, s in d1.items()}
+    # Tischhalter (ausgeblendet): Lage zum Gehaeuse wie auf dem Tisch
+    stand = table_stand_in_case()
+    grp = doc.addObject("App::DocumentObjectGroup", "Variante_Tisch")
+    add("Tischhalter", stand, grp)
+    if App.GuiUp:
+        for o in grp.Group:
+            o.ViewObject.Visibility = False
+    report["kollisionen_tisch"] = collisions(
+        {"Tischhalter": stand, "Gehaeuse": parts["Gehaeuse"], "Deckel": parts["Deckel"]},
+        {"Halter_Schrauben": dummies["Halter_Schrauben"]}) + collisions({"Tischhalter": stand}, {"Deckel_D1": d1["Deckel_D1"]})
+    report["solid_ok_tisch"] = (len(stand.Solids), stand.isValid())
     if "overhangs" in globals():
         report["ueberhaenge_d1"] = {n: overhangs(print_oriented(n, s)) for n, s in d1.items()}
     if export and EXPORT_DIR:
@@ -859,6 +923,9 @@ def build(export=True):
                 write(n.lower(), print_oriented(n, s))
         for n, s in d1.items():
             write(n.lower(), print_oriented(n, s))
+        st = make_table_stand()
+        bb = st.BoundBox
+        write("tischhalter", st.translate(V(-bb.XMin, -bb.YMin, -bb.ZMin)))
         # Halter und Nutenstein (2x drucken) fuer jedes Profil
         try:
             for prof in PROFILES:
