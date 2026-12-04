@@ -130,6 +130,38 @@ sind. Für andere Drehgeber die Werte (`SHAFT_LEN`, `D_LEN`) und den Sitz
 Oberseite auf das Bett legen. Eine Mutter auf dem Gewinde des Drehgebers ist nicht
 nötig und hätte unter dem Knopf auch keinen Platz.
 
+#### Mit Wemos D1 Mini Pro statt Nano
+
+Für das [Netzwerk-Display](#netzwerk-display-esp8266) gibt es in jedem der vier
+Ordner einen eigenen Deckel. Gehäuse, Halter und Klemmbügel bleiben gleich; statt
+`deckel.stl` und `nano_klemme.stl` druckt man:
+
+| Datei | Anzahl | Hinweis |
+|---|---|---|
+| `deckel_d1.stl` | 1 | Deckel mit Halter für den D1 Mini Pro und Platz für den Pegelwandler |
+| `d1_rahmen.stl` | 1 | hält den D1 von vorne, mit der Vorderseite auf das Bett |
+
+Der D1 liegt im rechten Fach flach am Deckel: Bauteilseite zum Deckel, USB unten,
+die Stiftleisten zeigen nach vorne. Er wird zwischen zwei Pfosten auf schmale
+Auflagen an den Längskanten gelegt. Dann den Rahmen mit seinen zwei Zungen rechts
+in die Taschen des Pfostens schieben und links mit 2× M3×8 festschrauben. Der
+Rahmen fasst die Platine nur oben und unten außerhalb der Stiftleisten. Die
+Dupont-Stecker gehen also frei auf die Stifte, und beim Einstecken des USB-Kabels
+drückt die Platine gegen den oberen Anschlag. Der Pegelwandler kommt mit
+doppelseitigem Klebeband zwischen die vier Eckwinkel hinter dem Display; dort
+ist auch Platz für Kabelabzweiger.
+
+Das Bodenloch für den USB-Stecker ist seit dieser Version nach links verbreitert,
+weil die Buchse beim D1 fast mittig sitzt. Nano und D1 passen beide. Bei einem
+älteren gedruckten Gehäuse genügt es, das Loch etwa 7 mm nach links aufzufeilen.
+
+Maße laut Fotos: Platine 34,2 × 25,6 × 1,2 mm, USB-Mitte 13,1 mm von der Kante mit
+RST…3V3. Weicht der eigene D1 ab, die mit `MESSEN` markierten Werte `D1_…` oben im
+Skript anpassen. Die Keramikantenne sitzt oben im Gehäuse hinter dem Kunststoffdeckel;
+dahinter verläuft allerdings das Aluprofil. Ist der Empfang schwach, eine externe
+Antenne am U.FL-Anschluss nutzen (beim Pro muss dafür die Antennenbrücke
+umgelötet werden).
+
 ### Gehäuse für den Anycubic i3 Mega
 
 Für einen auf Klipper umgebauten **Anycubic i3 Mega** liegt in

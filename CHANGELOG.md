@@ -13,6 +13,17 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* Gehäuse für das Netzwerk-Display: In allen vier Formen ein eigener Deckel
+  (`deckel_d1.stl`) mit Halter für den Wemos D1 Mini Pro und Platz für den
+  Pegelwandler, dazu ein Rahmen (`d1_rahmen.stl`), der den D1 hält.
+
+### Geändert
+
+* Das USB-Loch im Gehäuseboden ist nach links verbreitert, damit auch der
+  USB-Stecker des D1 durchpasst. Für den Nano ändert sich nichts.
+
 ## [1.11.0] - 2026-12-04
 
 ### Neu

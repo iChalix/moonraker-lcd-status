@@ -90,6 +90,27 @@ NANO_CLAMP = (7.0, 7.0)                # Klemme: Tiefe vor der Platine, Hoehe
 # ICSP (2x3) auf der Stiftseite, mitten in der Breite, reicht laut Foto fast bis an die obere Kante
 ICSP = (7.8, 0.2, 8.5)                 # Breite quer zur Platine, Abstand zur oberen Kante, Stiftlaenge
 
+# Wemos D1 Mini Pro statt Nano (eigener Deckel "deckel_d1", dazu "d1_rahmen").
+# Die Platine liegt flach am Deckel im rechten Fach, Bauteilseite zum Deckel, USB unten,
+# Stifte nach vorne. Fotos: Stiftleisten auf der Unterseite, Keramikantenne oben.
+D1_L, D1_W, D1_T = 34.2, 25.6, 1.2     # Platine Laenge (z), Breite (x), Dicke (MESSEN)
+D1_RIGHT = 3.0        # Abstand der Platine zur rechten Innenwand (Platz fuer den Halter)
+D1_Z0 = 2.5           # Unterkante der Platine ueber dem Innenboden
+D1_BACK = 21.5        # y der Bauteilseite (USB mittig ueber dem Bodenloch)
+D1_USB_OFF = 13.1     # Mitte der USB-Buchse ab der Kante mit RST..3V3 (laut Foto, MESSEN)
+D1_USB = (7.8, 2.8, 1.0)               # Buchse Breite, Hoehe, Ueberstand ueber die Kante
+D1_PLUG = (11.0, 7.0)                  # Umspritzung des Micro-USB-Steckers (B x D)
+D1_PARTS = 2.8        # hoechstes Bauteil auf der Bauteilseite (USB-Buchse)
+D1_PIN_EDGE = 1.6     # Stiftreihe ab Laengskante
+D1_PIN_TOP = 8.1      # oberster Stift ab der oberen (Antennen-)Kante
+D1_SPACER = 2.5       # Kunststoffleiste der Stifte
+D1_DUPONT = 14.0      # Dupont-Buchse
+D1_LEDGE = 0.6        # Auflage der Bauteilseite an den Laengskanten (Loetstellen ab 0,8 mm)
+D1_BAR = 2.0          # Dicke des Rahmens vor der Platine
+D1_POST = 6.0         # Breite des linken Pfostens (Schrauben M3x8 von vorne)
+LS_SIZE = (15.6, 13.6)                 # Pegelwandler (B x H + Spiel, MESSEN), hinter dem Display
+LS_POS = (108.0, 14.0)                 # Mitte (x, z) am Deckel
+
 # Halter fuer Nutprofil
 TILT = 20.0           # Neigung des Displays nach oben (Grad)
 GAP_TOP = 10.0        # Abstand Profil - Deckel an der Oberkante des Profils
@@ -149,6 +170,13 @@ NANO_Y = IN_D - NANO_W                  # Nano liegt am Deckel an
 NANO_YC = NANO_Y + NANO_W / 2
 NANO_Z1 = NANO_Z0 + NANO_L
 USB_X = NANO_X + PCB_T + 2.0
+D1_X1 = IN_W - D1_RIGHT                 # rechte Kante (Reihe RST..3V3)
+D1_X0 = D1_X1 - D1_W                    # linke Kante (Reihe TX..5V)
+D1_Z1 = D1_Z0 + D1_L
+D1_FRONT = D1_BACK - D1_T               # Stiftseite
+D1_USB_X = D1_X1 - D1_USB_OFF
+D1_USB_Y = D1_BACK + D1_USB[1] / 2
+D1_HOLE_X0 = min(USB_X - USB_HOLE[0] / 2, D1_USB_X - D1_PLUG[0] / 2 - 0.5)
 SCREW_Y = IN_D - LIP / 2
 SCREW_Z = (15.0, 49.0)
 BR_X0 = LCD_CX - BR_W / 2
@@ -324,7 +352,7 @@ def make_shell():
     top = 0.5
     if hx > IN_W - ri:
         top = max(top, ri - math.sqrt(ri * ri - (hx - (IN_W - ri)) ** 2) + 0.3)
-    cuts.append(box(USB_X - USB_HOLE[0] / 2, hx,
+    cuts.append(box(D1_HOLE_X0, hx,
                     NANO_YC - USB_HOLE[1] / 2, NANO_YC + USB_HOLE[1] / 2, -WALL - 1, top))
     for c in cuts:
         shell = shell.cut(c)
@@ -340,7 +368,7 @@ def notch(x0, x1, y_front, y_back, z0, z1):
     return Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(0, 0, z1 - z0))
 
 
-def make_lid():
+def make_lid(mcu="nano"):
     x0, x1, z0, z1, rc = outline()
     plate = soft_edge(rounded_box(x0, x1, IN_D, IN_D + LID, z0, z1, rc), IN_D + LID, -1, LID_ROUND, outline())
     lip = inner(FIT, IN_D - LIP, IN_D + 0.5).cut(inner(FIT + 1.6, IN_D - LIP - 1, IN_D + 1))
@@ -370,17 +398,21 @@ def make_lid():
     top = box(NANO_X - 0.2, IN_W - FIT, yt, IN_D + 0.5, zt, NANO_Z1 + TOP_BLOCK[1])
     top = top.fuse(box(NANO_X - TOP_BLOCK[0], NANO_X - 0.2, yf, IN_D + 0.5, zg, NANO_Z1 + TOP_BLOCK[1]))
     top = top.fuse(box(NANO_X + PCB_T + 0.2, NANO_X + PCB_T + 2.0, yf, IN_D + 0.5, zg, zt))
-    parts += [bottom, top]
+    parts += [bottom, top] if mcu == "nano" else d1_holder()
     # alles im Steg-Bereich folgt den runden Innenecken
     lid = fuse([plate, lip, fuse(parts).common(inner(FIT))])
     # Freiraum im Steg fuer USB-Buchse und Loetstellen des ICSP-Steckers
-    lid = lid.cut(box(NANO_X + PCB_T - 0.3, usb_r + 0.2, NANO_YC - 5.0, NANO_YC + 5.0, -1, NANO_Z0 + 10))
-    lid = lid.cut(box(NANO_X + PCB_T + 0.2, IN_W, NANO_YC - 4.5, NANO_YC + 4.5, NANO_Z1 - 11, zt))
+    if mcu == "nano":
+        lid = lid.cut(box(NANO_X + PCB_T - 0.3, usb_r + 0.2, NANO_YC - 5.0, NANO_YC + 5.0, -1, NANO_Z0 + 10))
+        lid = lid.cut(box(NANO_X + PCB_T + 0.2, IN_W, NANO_YC - 4.5, NANO_YC + 4.5, NANO_Z1 - 11, zt))
+    else:
+        lid = d1_lid_cuts(lid)
     for z in SCREW_Z:
         lid = lid.cut(cyl(M3_PILOT / 2, V(-1, SCREW_Y, z), V(1, 0, 0), 6.0))
         lid = lid.cut(cyl(M3_PILOT / 2, V(IN_W + 1, SCREW_Y, z), V(-1, 0, 0), 6.0))
     # Durchgang fuer die Schraube der Nano-Klemme (von aussen)
-    lid = lid.cut(cyl(M3_CLEAR / 2, V(sx, IN_D - 1, sz), V(0, 1, 0), LID + 2))
+    if mcu == "nano":
+        lid = lid.cut(cyl(M3_CLEAR / 2, V(sx, IN_D - 1, sz), V(0, 1, 0), LID + 2))
     # Schluesselloecher zum Einhaengen am Halter (Endlage oben bei z, Kopf passt unten durch)
     for z in BR_SCREW_Z:
         zk = z - KEY_TRAVEL
@@ -414,6 +446,133 @@ def hang_screws(dz=0.0):
     return fuse([fuse([cyl(hd / 2, V(LCD_CX, IN_D - hh, z + dz), V(0, 1, 0), hh),
                        cyl(1.5, V(LCD_CX, IN_D, z + dz), V(0, 1, 0), LID + 5.3)])
                  for z in BR_SCREW_Z])
+
+
+# ------------------------------------------------------------------ Wemos D1 Mini Pro
+# Deckel "Deckel_D1": zwei Pfosten links und rechts der Platine mit schmalen Auflagen
+# fuer die Bauteilseite. Davor sitzt der "D1_Rahmen" (oben und unten ein Steg ausserhalb
+# der Stiftleisten, mit Anschlag an den Platinenenden). Rechts greift er mit zwei Zungen
+# in den Pfosten, links halten ihn zwei M3x8. Der Stecker im USB drueckt die Platine
+# gegen den oberen Anschlag.
+def d1_frame_box():
+    """y-Band und z-Bereiche des Rahmens."""
+    y0, y1 = D1_FRONT - 0.1 - D1_BAR, D1_FRONT - 0.1
+    return y0, y1, (D1_Z0 - 1.7, D1_Z0 + 5.0), (D1_Z1 - 5.0, D1_Z1 + 1.8)
+
+
+def d1_screws():
+    x = D1_X0 - 0.2 - D1_POST / 2
+    _, _, bot, top = d1_frame_box()
+    return [(x, sum(bot) / 2), (x, sum(top) / 2)]
+
+
+def d1_tongues():
+    """z-Bereiche der Zungen rechts."""
+    return [(D1_Z0 + 0.5, D1_Z0 + 3.5), (D1_Z1 - 3.5, D1_Z1 - 0.5)]
+
+
+def d1_holder():
+    y0, y1, bot, top = d1_frame_box()
+    zt = top[1]
+    xl = D1_X0 - 0.2 - D1_POST
+    xr = D1_X1 + 0.2
+    parts = [box(xl, D1_X0 - 0.2, y1, IN_D + 0.5, 0.3, zt),                       # Pfosten links
+             box(D1_X0 - 0.2, D1_X0 + D1_LEDGE, D1_BACK + 0.1, IN_D + 0.5, 0.3, zt),
+             box(xr, IN_W - FIT, y0 - 3.5, IN_D + 0.5, 0.3, zt),                  # Pfosten rechts
+             box(D1_X1 - D1_LEDGE, xr, D1_BACK + 0.1, IN_D + 0.5, 0.3, zt)]
+    # Pegelwandler: vier Eckwinkel am Deckel (Platine mit doppelseitigem Klebeband)
+    cx, cz = LS_POS
+    w, h = LS_SIZE
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            x = cx + sx * w / 2
+            z = cz + sz * h / 2
+            parts.append(box(min(x, x + sx * 1.6), max(x, x + sx * 1.6), IN_D - 3.0, IN_D + 0.5,
+                             min(z + sz * 1.6, z - sz * 4.0), max(z + sz * 1.6, z - sz * 4.0)))
+            parts.append(box(min(x + sx * 1.6, x - sx * 4.0), max(x + sx * 1.6, x - sx * 4.0), IN_D - 3.0, IN_D + 0.5,
+                             min(z, z + sz * 1.6), max(z, z + sz * 1.6)))
+    return parts
+
+
+def d1_tunnel(z0, z1):
+    """Tasche fuer eine Zunge im rechten Pfosten, Dach 45 Grad (Druck ohne Stuetzen)."""
+    y0, y1, _, _ = d1_frame_box()
+    z0, z1 = z0 - 0.2, z1 + 0.2
+    ya, yb = y0 - 0.2, y1 + 0.1
+    h = (z1 - z0) / 2
+    pts = [V(0, yb, z0), V(0, ya, z0), V(0, ya - h, z0 + h), V(0, ya, z1), V(0, yb, z1)]
+    f = Part.Face(Part.makePolygon(pts + [pts[0]]))
+    f.translate(V(D1_X1 + 0.1, 0, 0))
+    return f.extrude(V(1.9, 0, 0))
+
+
+def d1_lid_cuts(lid):
+    y0, y1, _, _ = d1_frame_box()
+    for x, z in d1_screws():
+        lid = lid.cut(cyl(M3_PILOT / 2, V(x, y1 - 0.1, z), V(0, 1, 0), 8.0))
+    for z0, z1 in d1_tongues():
+        lid = lid.cut(d1_tunnel(z0, z1))
+    # Steg des Deckels unter dem USB-Stecker
+    pw, pd = D1_PLUG
+    lid = lid.cut(box(D1_USB_X - pw / 2 - 0.5, D1_USB_X + pw / 2 + 0.5, D1_USB_Y - pd / 2 - 0.5,
+                      D1_USB_Y + pd / 2 + 0.5, -1, D1_Z0 - D1_USB[2] + 0.2))
+    return lid
+
+
+def make_d1_frame():
+    y0, y1, bot, top = d1_frame_box()
+    xl = D1_X0 - 0.2 - D1_POST
+    xr = D1_X1 + 0.2
+    fr = fuse([box(xl, xr, y0, y1, bot[0], bot[1]),
+               box(xl, xr, y0, y1, top[0], top[1]),
+               box(xl, D1_X0 - 0.2, y0, y1, bot[0], top[1])])
+    # Zungen rechts in die Taschen des Pfostens
+    for z0, z1 in d1_tongues():
+        fr = fr.fuse(box(xr - 0.01, xr + 1.6, y0, y1 - 0.3, z0, z1))
+    # Anschlaege an den Platinenenden, nur so tief wie die Platine (Bauteile frei)
+    pw = D1_PLUG[0]
+    for xa, xb in ((D1_X0 + 0.5, D1_USB_X - pw / 2 - 0.5), (D1_USB_X + pw / 2 + 0.5, D1_X1 - 0.5)):
+        fr = fr.fuse(box(xa, xb, y1 - 0.01, D1_BACK - 0.1, bot[0], D1_Z0 - 0.2))
+    fr = fr.fuse(box(D1_X0 + 0.5, D1_X1 - 0.5, y1 - 0.01, D1_BACK - 0.1, D1_Z1 + 0.2, top[1]))
+    for x, z in d1_screws():
+        fr = fr.cut(cyl(M3_CLEAR / 2, V(x, y0 - 1, z), V(0, 1, 0), D1_BAR + 2))
+    # Platz fuer den USB-Stecker unter der Buchse
+    pd = D1_PLUG[1]
+    fr = fr.cut(box(D1_USB_X - pw / 2 - 0.5, D1_USB_X + pw / 2 + 0.5, D1_USB_Y - pd / 2 - 0.5,
+                    D1_USB_Y + pd / 2 + 0.5, bot[0] - 1, D1_Z0 - D1_USB[2] + 0.2))
+    return fr.removeSplitter()
+
+
+def d1_dummies():
+    """D1 Mini Pro mit Stiftleisten, belegten Dupont-Buchsen, USB-Stecker, Schrauben und
+    Pegelwandler (nur zur Kontrolle)."""
+    d = {}
+    d["D1_Platine"] = box(D1_X0, D1_X1, D1_FRONT, D1_BACK, D1_Z0, D1_Z1)
+    d["D1_Bauteile"] = box(D1_X0 + D1_LEDGE + 0.1, D1_X1 - D1_LEDGE - 0.1, D1_BACK, D1_BACK + D1_PARTS,
+                           D1_Z0, D1_Z1)
+    uw, uh, uo = D1_USB
+    d["D1_Bauteile"] = d["D1_Bauteile"].fuse(
+        box(D1_USB_X - uw / 2, D1_USB_X + uw / 2, D1_BACK, D1_BACK + uh, D1_Z0 - uo, D1_Z0 + 5.5)).removeSplitter()
+    pw, pd = D1_PLUG
+    d["D1_USB_Stecker"] = box(D1_USB_X - pw / 2, D1_USB_X + pw / 2, D1_USB_Y - pd / 2, D1_USB_Y + pd / 2,
+                              -WALL - 15.0, D1_Z0 - uo)
+    ztop = D1_Z1 - D1_PIN_TOP
+    zs = [ztop - 2.54 * i for i in range(8)]
+    rows = ((D1_X0 + D1_PIN_EDGE, (2, 3, 6, 7)),        # TX RX D1 D2 D3 D4 G 5V: D1 D2 G 5V belegt
+            (D1_X1 - D1_PIN_EDGE, (2, 3, 4, 5, 7)))     # RST A0 D0 D5 D6 D7 D8 3V3: D0 D5 D6 D7 3V3
+    yf = D1_FRONT - D1_SPACER
+    d["D1_Leisten"] = fuse([box(x - 1.27, x + 1.27, yf, D1_FRONT, zs[-1] - 1.27, zs[0] + 1.27) for x, _ in rows])
+    d["D1_Dupont"] = fuse([box(x - 1.27, x + 1.27, yf - D1_DUPONT, yf, zs[i] - 1.27, zs[i] + 1.27)
+                           for x, used in rows for i in used])
+    y0, _, _, _ = d1_frame_box()
+    hd, hh = SCREW_HEAD
+    d["D1_Schrauben"] = fuse([fuse([cyl(hd / 2, V(x, y0 - hh, z), V(0, 1, 0), hh),
+                                    cyl(M3_PILOT / 2, V(x, y0, z), V(0, 1, 0), 8.0)])
+                              for x, z in d1_screws()])
+    cx, cz = LS_POS
+    w, h = LS_SIZE
+    d["Pegelwandler"] = box(cx - w / 2 + 0.3, cx + w / 2 - 0.3, IN_D - 1.6, IN_D, cz - h / 2 + 0.3, cz + h / 2 - 0.3)
+    return d
 
 
 # ------------------------------------------------------------------ Halter
@@ -571,6 +730,10 @@ COLORS = {
     "Nano": (0.10, 0.25, 0.70), "Nano_USB": (0.80, 0.80, 0.82), "Nano_ICSP": (0.10, 0.10, 0.10),
     "Nano_Leisten": (0.10, 0.10, 0.10), "Halter_Schrauben": (0.70, 0.70, 0.72),
     "Nano_Stecker": (0.10, 0.10, 0.10),
+    "Deckel_D1": (0.30, 0.32, 0.36), "D1_Rahmen": (0.85, 0.45, 0.10), "D1_Platine": (0.10, 0.25, 0.70),
+    "D1_Bauteile": (0.15, 0.15, 0.18), "D1_USB_Stecker": (0.10, 0.10, 0.10),
+    "D1_Leisten": (0.10, 0.10, 0.10), "D1_Dupont": (0.10, 0.10, 0.10), "D1_Schrauben": (0.70, 0.70, 0.72),
+    "Pegelwandler": (0.45, 0.15, 0.60),
 }
 
 
@@ -593,9 +756,9 @@ def print_oriented(name, shape):
     s = shape.copy()
     if name == "Gehaeuse":
         s.rotate(V(0, 0, 0), V(1, 0, 0), 90)     # Front auf das Druckbett
-    elif name == "Nano_Klemme":
+    elif name in ("Nano_Klemme", "D1_Rahmen"):
         s.rotate(V(0, 0, 0), V(1, 0, 0), 90)     # Vorderseite auf das Druckbett, Finger nach oben
-    elif name in ("Deckel", "Klemmbuegel"):
+    elif name in ("Deckel", "Deckel_D1", "Klemmbuegel"):
         s.rotate(V(0, 0, 0), V(1, 0, 0), -90)    # Aussenseite auf das Druckbett
     elif name == "Halter":
         s = to_world(shape)
@@ -710,6 +873,22 @@ def build(export=True):
               "solid_ok": {n: (len(s.Solids), s.isValid()) for n, s in parts.items()},
               "ueberhaenge": {n: overhangs(print_oriented(n, s)) for n, s in parts.items()},
               "ueberhang_rund_mm2": {n: curved_overhang(print_oriented(n, s)) for n, s in parts.items()}}
+    # Variante mit Wemos D1 Mini Pro: eigener Deckel und Rahmen, Gehaeuse gleich
+    d1 = {"Deckel_D1": make_lid("d1"), "D1_Rahmen": make_d1_frame()}
+    d1_dum = d1_dummies()
+    grp = doc.addObject("App::DocumentObjectGroup", "Variante_D1")
+    for n, s in list(d1.items()) + list(d1_dum.items()):
+        add(n, s, grp)
+    if App.GuiUp:
+        for o in grp.Group:
+            o.ViewObject.Visibility = False
+    base_dum = {k: v for k, v in dummies.items() if not k.startswith("Nano") and k != "Klemmschraube"}
+    d1_parts = {n: parts[n] for n in ("Gehaeuse", "Halter", "Klemmbuegel")}
+    d1_parts.update(d1)
+    report["kollisionen_d1"] = collisions(d1_parts, dict(base_dum, **d1_dum))
+    report["solid_ok_d1"] = {n: (len(s.Solids), s.isValid()) for n, s in d1.items()}
+    if "overhangs" in globals():
+        report["ueberhaenge_d1"] = {n: overhangs(print_oriented(n, s)) for n, s in d1.items()}
     if export and EXPORT_DIR:
         import Import
         os.makedirs(EXPORT_DIR, exist_ok=True)
@@ -725,6 +904,8 @@ def build(export=True):
         for n, s in parts.items():
             if n != "Halter":
                 write(n.lower(), print_oriented(n, s))
+        for n, s in d1.items():
+            write(n.lower(), print_oriented(n, s))
         # Halter und Nutenstein (2x drucken) fuer jedes Profil
         try:
             for prof in PROFILES:
