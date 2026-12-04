@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-04
+
 ### Neu
 
 * Netzwerk-Display: Ein ESP8266 (Wemos D1 Mini / Mini Pro) steuert LCD und
