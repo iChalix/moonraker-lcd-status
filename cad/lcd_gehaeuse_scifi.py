@@ -125,9 +125,14 @@ D1_SPACER = 2.5       # Kunststoffleiste der Stifte
 D1_DUPONT = 14.0      # Dupont-Buchse
 D1_LEDGE = 0.6        # Auflage der Bauteilseite an den Laengskanten (Loetstellen ab 0,8 mm)
 D1_BAR = 2.0          # Dicke des Rahmens vor der Platine
-D1_POST = 6.0         # Breite des linken Pfostens (Schrauben M3x8 von vorne)
-LS_SIZE = (15.6, 13.6)                 # Pegelwandler (B x H + Spiel, MESSEN), hinter dem Display
-LS_POS = (108.0, 14.0)                 # Mitte (x, z) am Deckel
+D1_POST = 8.0         # Breite des linken Pfostens (Gewindeeinsaetze, Schrauben M3x8 von vorne)
+# Pegelwandler (BSS138, 4 Kanaele) links neben dem Display, nah am I2C-Stecker des LCD.
+# Stiftleisten LV und HV laufen waagerecht, Stifte nach vorne, Bauteilseite zum Deckel.
+LS_W, LS_H, LS_T = 15.0, 13.0, 1.6     # Platine Breite (x, Stiftreihen), Hoehe (z), Dicke (MESSEN)
+LS_ROW = 5.2          # Stiftreihen ab Platinenmitte (MESSEN)
+LS_POS = (12.0, 33.0)                  # Mitte (x, z), zwischen den Deckelschrauben links
+LS_STANDOFF = 3.5     # Abstand Bauteilseite - Deckel (Loetstellen; Tiefe fuer den Gewindeeinsatz)
+LS_BAR = (4.0, 2.0)   # Klemmsteg vor der Platine: Hoehe zwischen den Stiftleisten, Dicke
 
 # Halter fuer Nutprofil
 TILT = 20.0           # Neigung des Displays nach oben (Grad)
@@ -523,7 +528,7 @@ def hang_screws(dz=0.0):
 # Deckel "Deckel_D1": zwei Pfosten links und rechts der Platine mit schmalen Auflagen
 # fuer die Bauteilseite. Davor sitzt der "D1_Rahmen" (oben und unten ein Steg ausserhalb
 # der Stiftleisten, mit Anschlag an den Platinenenden). Rechts greift er mit zwei Zungen
-# in den Pfosten, links halten ihn zwei M3x8. Der Stecker im USB drueckt die Platine
+# in den Pfosten, links halten ihn zwei M3x8 in Gewindeeinsaetzen. Der Stecker im USB drueckt die Platine
 # gegen den oberen Anschlag.
 def d1_frame_box():
     """y-Band und z-Bereiche des Rahmens."""
@@ -551,18 +556,66 @@ def d1_holder():
              box(D1_X0 - 0.2, D1_X0 + D1_LEDGE, D1_BACK + 0.1, IN_D + 0.5, 0.3, zt),
              box(xr, IN_W - FIT, y0 - 3.5, IN_D + 0.5, 0.3, zt),                  # Pfosten rechts
              box(D1_X1 - D1_LEDGE, xr, D1_BACK + 0.1, IN_D + 0.5, 0.3, zt)]
-    # Pegelwandler: vier Eckwinkel am Deckel (Platine mit doppelseitigem Klebeband)
-    cx, cz = LS_POS
-    w, h = LS_SIZE
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            x = cx + sx * w / 2
-            z = cz + sz * h / 2
-            parts.append(box(min(x, x + sx * 1.6), max(x, x + sx * 1.6), IN_D - 3.0, IN_D + 0.5,
-                             min(z + sz * 1.6, z - sz * 4.0), max(z + sz * 1.6, z - sz * 4.0)))
-            parts.append(box(min(x + sx * 1.6, x - sx * 4.0), max(x + sx * 1.6, x - sx * 4.0), IN_D - 3.0, IN_D + 0.5,
-                             min(z, z + sz * 1.6), max(z, z + sz * 1.6)))
+    parts += ls_holder()
     return parts
+
+
+# Pegelwandler: Pfosten links und rechts mit Taschen fuer die Ecken der Platine. Davor
+# klemmt ein Steg zwischen den Stiftleisten: links Zunge in den Pfosten, rechts M3x8 in
+# einen Gewindeeinsatz.
+def ls_geom():
+    cx, cz = LS_POS
+    back = IN_D - LS_STANDOFF
+    front = back - LS_T
+    bh, bt = LS_BAR
+    y1 = front - 0.1
+    y0 = y1 - bt
+    return cx, cz, back, front, y0, y1, (cz - bh / 2, cz + bh / 2)
+
+
+def ls_holder():
+    cx, cz, back, front, y0, y1, _ = ls_geom()
+    x0, x1 = cx - LS_W / 2, cx + LS_W / 2
+    z0, z1 = cz - LS_H / 2 - 1.5, cz + LS_H / 2 + 1.5
+    parts = [box(FIT, x0 - 0.2, y0 - 3.5, IN_D + 0.5, z0, z1),              # links, mit Tasche
+             box(x1 + 0.2, x1 + 8.2, y1, IN_D + 0.5, z0, z1)]               # rechts, Gewindeeinsatz
+    # Auflagen an den Seitenkanten und Taschen fuer die Ecken (Anschlag oben/unten)
+    for xa, xb in ((x0 - 0.2, x0 + 0.5), (x1 - 0.5, x1 + 0.2)):
+        parts.append(box(xa, xb, back + 0.1, IN_D + 0.5, cz - 3.5, cz + 3.5))   # zwischen den Loetstellen
+        for za, zb in ((z0, cz - LS_H / 2 - 0.2), (cz + LS_H / 2 + 0.2, z1)):
+            parts.append(box(xa, xb, y1, IN_D + 0.5, za, zb))
+    return parts
+
+
+def ls_screw():
+    cx, cz, _, _, _, _, _ = ls_geom()
+    return cx + LS_W / 2 + 4.2, cz
+
+
+def ls_lid_cuts(lid):
+    cx, cz, back, front, y0, y1, (b0, b1) = ls_geom()
+    x, z = ls_screw()
+    lid = lid.cut(cyl(INSERT_D / 2, V(x, y1 - 0.1, z), V(0, 1, 0), INSERT_DEPTH + 0.1))
+    # Tasche fuer die Zunge im linken Pfosten, Dach 45 Grad
+    za, zb = b0 - 0.2, b1 + 0.2
+    ya, yb = y0 - 0.2, y1 + 0.1
+    h = (zb - za) / 2
+    pts = [V(0, yb, za), V(0, ya, za), V(0, ya - h, za + h), V(0, ya, zb), V(0, yb, zb)]
+    f = Part.Face(Part.makePolygon(pts + [pts[0]]))
+    xe = cx - LS_W / 2 - 0.1
+    f.translate(V(xe - 2.4, 0, 0))
+    return lid.cut(f.extrude(V(2.5, 0, 0)))
+
+
+def make_ls_clamp():
+    cx, cz, back, front, y0, y1, (b0, b1) = ls_geom()
+    x0, x1 = cx - LS_W / 2, cx + LS_W / 2
+    x, z = ls_screw()
+    bar = box(x0 - 0.2, x1 + 8.2, y0, y1, b0, b1)
+    bar = bar.fuse(box(x0 - 2.2, x0 - 0.19, y0, y1 - 0.3, b0, b1))         # Zunge links
+    bar = bar.fuse(box(x1 + 0.2, x1 + 8.2, y0, y1, z - 4.0, z + 4.0))      # Lasche fuer die Schraube
+    bar = bar.cut(cyl(M3_CLEAR / 2, V(x, y0 - 1, z), V(0, 1, 0), LS_BAR[1] + 2))
+    return bar.removeSplitter()
 
 
 def d1_tunnel(z0, z1):
@@ -580,14 +633,14 @@ def d1_tunnel(z0, z1):
 def d1_lid_cuts(lid):
     y0, y1, _, _ = d1_frame_box()
     for x, z in d1_screws():
-        lid = lid.cut(cyl(M3_PILOT / 2, V(x, y1 - 0.1, z), V(0, 1, 0), 8.0))
+        lid = lid.cut(cyl(INSERT_D / 2, V(x, y1 - 0.1, z), V(0, 1, 0), INSERT_DEPTH + 0.1))
     for z0, z1 in d1_tongues():
         lid = lid.cut(d1_tunnel(z0, z1))
     # Steg des Deckels unter dem USB-Stecker
     pw, pd = D1_PLUG
     lid = lid.cut(box(D1_USB_X - pw / 2 - 0.5, D1_USB_X + pw / 2 + 0.5, D1_USB_Y - pd / 2 - 0.5,
                       D1_USB_Y + pd / 2 + 0.5, -1, D1_Z0 - D1_USB[2] + 0.2))
-    return lid
+    return ls_lid_cuts(lid)
 
 
 def make_d1_frame():
@@ -640,9 +693,18 @@ def d1_dummies():
     d["D1_Schrauben"] = fuse([fuse([cyl(hd / 2, V(x, y0 - hh, z), V(0, 1, 0), hh),
                                     cyl(M3_PILOT / 2, V(x, y0, z), V(0, 1, 0), 8.0)])
                               for x, z in d1_screws()])
-    cx, cz = LS_POS
-    w, h = LS_SIZE
-    d["Pegelwandler"] = box(cx - w / 2 + 0.3, cx + w / 2 - 0.3, IN_D - 1.6, IN_D, cz - h / 2 + 0.3, cz + h / 2 - 0.3)
+    cx, cz, back, front, y0, y1, _ = ls_geom()
+    d["Pegelwandler"] = box(cx - LS_W / 2, cx + LS_W / 2, front, back, cz - LS_H / 2, cz + LS_H / 2)
+    xs = [cx + (i - 2.5) * 2.54 for i in range(6)]
+    yf = front - D1_SPACER
+    d["Pegelwandler_Leisten"] = fuse([box(xs[0] - 1.27, xs[-1] + 1.27, yf, front, zr - 1.27, zr + 1.27)
+                                      for zr in (cz - LS_ROW, cz + LS_ROW)])
+    d["Pegelwandler_Dupont"] = fuse([box(x - 1.27, x + 1.27, yf - D1_DUPONT, yf, zr - 1.27, zr + 1.27)
+                                     for x in xs for zr in (cz - LS_ROW, cz + LS_ROW)])
+    x, z = ls_screw()
+    hd, hh = SCREW_HEAD
+    d["Pegelwandler_Schraube"] = fuse([cyl(hd / 2, V(x, y0 - hh, z), V(0, 1, 0), hh),
+                                       cyl(M3_PILOT / 2, V(x, y0, z), V(0, 1, 0), 6.0)])
     return d
 
 
@@ -863,7 +925,9 @@ COLORS = {
     "Deckel_D1": (0.30, 0.32, 0.36), "D1_Rahmen": (0.85, 0.45, 0.10), "D1_Platine": (0.10, 0.25, 0.70),
     "D1_Bauteile": (0.15, 0.15, 0.18), "D1_USB_Stecker": (0.10, 0.10, 0.10),
     "D1_Leisten": (0.10, 0.10, 0.10), "D1_Dupont": (0.10, 0.10, 0.10), "D1_Schrauben": (0.70, 0.70, 0.72),
-    "Pegelwandler": (0.45, 0.15, 0.60),
+    "Pegelwandler": (0.45, 0.15, 0.60), "Pegelwandler_Klemme": (0.85, 0.45, 0.10),
+    "Pegelwandler_Leisten": (0.10, 0.10, 0.10), "Pegelwandler_Dupont": (0.10, 0.10, 0.10),
+    "Pegelwandler_Schraube": (0.70, 0.70, 0.72),
 }
 
 
@@ -886,7 +950,7 @@ def print_oriented(name, shape):
     s = shape.copy()
     if name in ("Gehaeuse", "Knopf"):
         s.rotate(V(0, 0, 0), V(1, 0, 0), 90)     # Front auf das Druckbett
-    elif name in ("Nano_Klemme", "D1_Rahmen"):
+    elif name in ("Nano_Klemme", "D1_Rahmen", "Pegelwandler_Klemme"):
         s.rotate(V(0, 0, 0), V(1, 0, 0), 90)     # Vorderseite auf das Druckbett, Finger nach oben
     elif name in ("Deckel", "Deckel_D1", "Klemmbuegel"):
         s.rotate(V(0, 0, 0), V(1, 0, 0), -90)    # Aussenseite auf das Druckbett
@@ -1004,7 +1068,8 @@ def build(export=True):
               "ueberhaenge": {n: overhangs(print_oriented(n, s)) for n, s in parts.items()},
               "ueberhang_rund_mm2": {n: curved_overhang(print_oriented(n, s)) for n, s in parts.items()}}
     # Variante mit Wemos D1 Mini Pro: eigener Deckel und Rahmen, Gehaeuse gleich
-    d1 = {"Deckel_D1": make_lid("d1"), "D1_Rahmen": make_d1_frame()}
+    d1 = {"Deckel_D1": make_lid("d1"), "D1_Rahmen": make_d1_frame(),
+          "Pegelwandler_Klemme": make_ls_clamp()}
     d1_dum = d1_dummies()
     grp = doc.addObject("App::DocumentObjectGroup", "Variante_D1")
     for n, s in list(d1.items()) + list(d1_dum.items()):

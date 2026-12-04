@@ -16,8 +16,10 @@ Release einen datierten Abschnitt.
 ### Neu
 
 * Gehäuse für das Netzwerk-Display: In allen vier Formen ein eigener Deckel
-  (`deckel_d1.stl`) mit Halter für den Wemos D1 Mini Pro und Platz für den
-  Pegelwandler, dazu ein Rahmen (`d1_rahmen.stl`), der den D1 hält.
+  (`deckel_d1.stl`) mit Halter für den Wemos D1 Mini Pro und den Pegelwandler,
+  dazu ein Rahmen (`d1_rahmen.stl`), der den D1 hält, und ein Klemmsteg
+  (`pegelwandler_klemme.stl`) für den Pegelwandler. Beide werden in
+  Gewindeeinsätze im Deckel geschraubt.
 
 ### Geändert
 

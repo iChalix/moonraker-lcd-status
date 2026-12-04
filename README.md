@@ -138,8 +138,9 @@ Ordner einen eigenen Deckel. Gehäuse, Halter und Klemmbügel bleiben gleich; st
 
 | Datei | Anzahl | Hinweis |
 |---|---|---|
-| `deckel_d1.stl` | 1 | Deckel mit Halter für den D1 Mini Pro und Platz für den Pegelwandler |
+| `deckel_d1.stl` | 1 | Deckel mit Haltern für den D1 Mini Pro und den Pegelwandler |
 | `d1_rahmen.stl` | 1 | hält den D1 von vorne, mit der Vorderseite auf das Bett |
+| `pegelwandler_klemme.stl` | 1 | Klemmsteg für den Pegelwandler, mit der Vorderseite auf das Bett |
 
 Der D1 liegt im rechten Fach flach am Deckel: Bauteilseite zum Deckel, USB unten,
 die Stiftleisten zeigen nach vorne. Er wird zwischen zwei Pfosten auf schmale
@@ -147,9 +148,17 @@ Auflagen an den Längskanten gelegt. Dann den Rahmen mit seinen zwei Zungen rech
 in die Taschen des Pfostens schieben und links mit 2× M3×8 festschrauben. Der
 Rahmen fasst die Platine nur oben und unten außerhalb der Stiftleisten. Die
 Dupont-Stecker gehen also frei auf die Stifte, und beim Einstecken des USB-Kabels
-drückt die Platine gegen den oberen Anschlag. Der Pegelwandler kommt mit
-doppelseitigem Klebeband zwischen die vier Eckwinkel hinter dem Display; dort
-ist auch Platz für Kabelabzweiger.
+drückt die Platine gegen den oberen Anschlag.
+
+Der Pegelwandler (15 × 13 mm, BSS138 mit 4 Kanälen) sitzt links neben dem Display,
+nah am I2C-Stecker des LCD. Seine Ecken kommen in die Taschen zweier Pfosten am
+Deckel. Die Bauteilseite zeigt zum Deckel, die Stiftleisten LV und HV liegen
+waagerecht und zeigen nach vorne. Ein Klemmsteg zwischen den beiden Leisten hält
+ihn: links mit der Zunge in den Pfosten schieben, rechts mit 1× M3×8 festschrauben.
+Hinter dem Display ist Platz für die Kabelabzweiger.
+
+Alle drei Schrauben gehen in M3-Gewindeeinsätze (Loch 4,0 mm) in den Pfosten des
+Deckels. Die Einsätze vor dem Einbau von vorne einschmelzen.
 
 Das Bodenloch für den USB-Stecker ist seit dieser Version nach links verbreitert,
 weil die Buchse beim D1 fast mittig sitzt. Nano und D1 passen beide. Bei einem
