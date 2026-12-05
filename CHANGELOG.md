@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-05
+
 ### Behoben
 
 * USB-Display: Das Öffnen ohne Arduino-Neustart (`avoid_reset`, seit 1.12.0)
