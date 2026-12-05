@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-05
+
 ### Neu
 
 * Menü „Objekt abbrechen“: während des Drucks einzelne Objekte weglassen
