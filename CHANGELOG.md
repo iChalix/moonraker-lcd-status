@@ -13,6 +13,16 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Behoben
+
+* USB-Display: Das Öffnen ohne Arduino-Neustart (`avoid_reset`, seit 1.12.0)
+  startete den Arduino trotzdem meist neu, weil Linux DTR beim Öffnen selbst
+  setzt. Der Dienst fragte dann schon im Bootloader nach der Kennung und bekam
+  manchmal keine („keine Kennung vom Display-Arduino“). Jetzt bleibt DTR beim
+  Schließen stehen (HUPCL aus): Nur das erste Öffnen nach dem Anstecken startet
+  den Arduino neu, und diesen Neustart wartet der Dienst ab, ohne den
+  Bootloader zu stören.
+
 ## [1.13.0] - 2026-12-05
 
 ### Neu

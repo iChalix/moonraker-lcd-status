@@ -23,6 +23,11 @@ try:  # pragma: no cover
 except ImportError:  # pragma: no cover
     pyserial = None
 
+try:  # pragma: no cover - nur unter Windows nicht vorhanden
+    import termios
+except ImportError:  # pragma: no cover
+    termios = None
+
 ACK_TIMEOUT = 0.5
 #: WLAN hat mehr Laufzeit-Schwankung als USB
 NET_ACK_TIMEOUT = 1.5
@@ -74,6 +79,28 @@ class _NetPort:
 
     def close(self) -> None:
         self._sock.close()
+
+
+def _keep_dtr(port) -> None:
+    """DTR beim Schliessen stehen lassen (HUPCL aus).
+
+    Der Reset des Arduino haengt ueber einen Kondensator an DTR: jede Flanke
+    startet ihn neu. Linux setzt DTR beim Oeffnen selbst, bevor pyserial etwas
+    tun kann - das erste Oeffnen nach dem Anstecken startet den Arduino deshalb
+    immer neu. Bleibt DTR danach stehen, gibt es beim naechsten Oeffnen keine
+    Flanke mehr. DTR abzuschalten waere falsch: dann kaeme sie beim naechsten
+    Oeffnen wieder. Die Einstellung gilt, bis der Arduino abgesteckt wird.
+    """
+    if termios is None:
+        return
+    try:
+        fd = port.fileno()
+        attrs = termios.tcgetattr(fd)
+        if attrs[2] & termios.HUPCL:
+            attrs[2] &= ~termios.HUPCL
+            termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    except (termios.error, OSError, ValueError, AttributeError, TypeError) as exc:
+        LOGGER.debug("HUPCL nicht abschaltbar: %s", exc)
 
 
 class LcdLink:
@@ -128,15 +155,12 @@ class LcdLink:
         port.write_timeout = 2.0
         # nie einen Port mitbenutzen, den z. B. Klipper offen hat
         port.exclusive = True
-        if self._config.avoid_reset:
-            # vor dem Oeffnen gesetzt, uebernimmt pyserial es direkt beim Oeffnen:
-            # keine Reset-Flanke am Arduino
-            port.dtr = False
-            port.rts = False
         try:
             port.open()
         except (OSError, ValueError, pyserial.SerialException) as exc:
             raise LinkError("%s: %s" % (self._config.port, exc)) from exc
+        if self._config.avoid_reset:
+            _keep_dtr(port)
         return port
 
     def signature(self):
@@ -253,13 +277,23 @@ class LcdLink:
             raise
 
     async def _handshake(self) -> protocol.Ident:
-        # Mit Reset meldet sich der Arduino nach dem Bootloader von selbst. Ohne
-        # Reset (avoid_reset) und uebers Netz: gleich fragen.
+        # (warten, danach fragen). Nach einem Reset meldet sich der Arduino nach
+        # dem Bootloader (gut 1,5 s) von selbst.
         started = time.monotonic()
         deadline = started + self._config.handshake_timeout
-        quick = self.network or self._config.avoid_reset
-        wait = 0.2 if quick else min(2.0, self._config.handshake_timeout / 2)
+        if self.network:
+            plan = [(0.2, True)]
+        elif self._config.avoid_reset:
+            # Meist laeuft der Sketch schon: gleich fragen. Das erste Oeffnen nach
+            # dem Anstecken startet ihn trotzdem neu (siehe _keep_dtr) - dann den
+            # Bootloader nicht mit Fragen stoeren, sondern auf die Meldung warten.
+            plan = [(0.2, True), (0.5, False), (1.8, True)]
+        else:
+            plan = [(min(2.0, self._config.handshake_timeout / 2), True)]
+        step = 0
         while True:
+            wait, ask = plan[step] if step < len(plan) else (1.0, True)
+            step += 1
             try:
                 ident = await asyncio.wait_for(asyncio.shield(self._ident_future), wait)
                 LOGGER.debug("Kennung nach %.2f s", time.monotonic() - started)
@@ -273,8 +307,8 @@ class LcdLink:
                     "%s: keine Kennung vom Display-Arduino - falscher Port oder anderer Sketch"
                     % self._config.port
                 )
-            await self._write(protocol.encode(protocol.QUERY))
-            wait = 1.0
+            if ask:
+                await self._write(protocol.encode(protocol.QUERY))
 
     async def close(self) -> None:
         port, self._serial = self._serial, None

@@ -352,9 +352,11 @@ USB-Verkehr.
 
 Außerdem schont der Dienst den USB-Bus:
 
-* Er öffnet den Port, ohne den Arduino neu zu starten (DTR bleibt aus). Der
-  Neustart beim Öffnen löst am CH340 oft selbst USB-Fehler aus. Wer den Neustart
-  doch will: `[serial] avoid_reset = no`.
+* Er öffnet den Port, ohne den Arduino neu zu starten: DTR bleibt beim
+  Schließen stehen, so gibt es beim nächsten Öffnen keine Reset-Flanke. Nur das
+  erste Öffnen nach dem Anstecken startet ihn neu, das setzt Linux selbst. Der
+  Neustart löst am CH340 oft USB-Fehler aus. Wer ihn jedes Mal will:
+  `[serial] avoid_reset = no`.
 * Reißt die Verbindung **während eines Drucks** ab, versucht er es nicht weiter,
   bis der Druck vorbei ist oder der Arduino neu angesteckt wurde. Jeder Versuch an
   einem gestörten CH340 erzeugt neue Fehler, die eine Klipper-MCU am selben Hub

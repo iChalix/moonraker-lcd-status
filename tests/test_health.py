@@ -231,22 +231,85 @@ class FakeSerial:
     def open(self):
         self.at_open = (self.dtr, self.rts, self.exclusive)
 
+    def fileno(self):
+        return 7
+
+
+class FakeTermios:
+    HUPCL = 0x400
+    TCSANOW = 0
+    error = OSError
+
+    def __init__(self):
+        self.cflag = 0x400 | 0x0B0
+        self.written = None
+
+    def tcgetattr(self, fd):
+        return [0, 0, self.cflag, 0, 0, 0, []]
+
+    def tcsetattr(self, fd, when, attrs):
+        self.written = attrs[2]
+
 
 class AvoidResetTest(unittest.TestCase):
     def open(self, avoid_reset):
         config = Config().serial
         config.port, config.avoid_reset = __file__, avoid_reset
-        fake = FakeSerial()
-        with mock.patch.object(serial_link, "pyserial", mock.Mock(Serial=lambda: fake, SerialException=OSError)):
+        fake, self.termios = FakeSerial(), FakeTermios()
+        with mock.patch.object(serial_link, "pyserial", mock.Mock(Serial=lambda: fake, SerialException=OSError)), \
+                mock.patch.object(serial_link, "termios", self.termios):
             port = serial_link.LcdLink(config)._open_blocking()
         self.assertIs(port, fake)
         return fake.at_open
 
-    def test_dtr_off_before_open(self):
-        self.assertEqual(self.open(True), (False, False, True))
+    def test_dtr_stays_after_close(self):
+        # DTR nicht anfassen (Linux setzt es beim Oeffnen ohnehin), aber HUPCL
+        # aus: dann kommt beim naechsten Oeffnen keine Reset-Flanke
+        self.assertEqual(self.open(True), (True, True, True))
+        self.assertEqual(self.termios.written, 0x0B0)
 
     def test_reset_can_be_kept(self):
         self.assertEqual(self.open(False), (True, True, True))
+        self.assertIsNone(self.termios.written)
+
+    def query_times(self, avoid_reset):
+        """Zeitpunkte der Fragen nach der Kennung, wenn der Arduino nie antwortet."""
+        config = Config().serial
+        config.port, config.avoid_reset = __file__, avoid_reset
+        link = serial_link.LcdLink(config)
+        clock, asked = [0.0], []
+
+        async def fake_wait_for(awaitable, timeout):
+            clock[0] += timeout
+            raise asyncio.TimeoutError
+
+        async def record(data):
+            asked.append(round(clock[0], 1))
+
+        async def run():
+            link._ident_future = asyncio.get_running_loop().create_future()
+            link._write = record
+            with mock.patch.object(serial_link.asyncio, "wait_for", fake_wait_for), \
+                    mock.patch.object(serial_link.time, "monotonic", lambda: clock[0]):
+                with self.assertRaises(serial_link.WrongDevice):
+                    await link._handshake()
+
+        asyncio.run(run())
+        return asked
+
+    def test_bootloader_is_left_alone(self):
+        # sofort fragen; bleibt die Antwort aus, startet der Arduino gerade neu:
+        # erst nach dem Bootloader wieder fragen
+        self.assertEqual(self.query_times(True), [0.2, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
+
+    def test_with_reset_wait_for_the_bootloader(self):
+        self.assertEqual(self.query_times(False), [2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+
+    def test_hupcl_error_is_harmless(self):
+        fake = FakeTermios()
+        fake.tcgetattr = mock.Mock(side_effect=OSError("kein tty"))
+        with mock.patch.object(serial_link, "termios", fake):
+            serial_link._keep_dtr(FakeSerial())
 
     def test_signature_changes_with_the_node(self):
         config = Config().serial
