@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import pages, screen
+from . import __version__, pages, screen
 from .config import Config
 from .printer import Phase
 
@@ -101,6 +101,9 @@ class UI:
         self._z_step_edit = None  # Index beim Einstellen der Schrittweite
         self._z_edit = None      # [Ist, Ziel] beim Einstellen des Z-Offsets
         self._question = None  # Action, die auf Ja/Nein wartet
+        self._info = None      # oberste Zeile der Info-Seite, None = zu
+        #: Version des Sketch am verbundenen Display (setzt der Dienst)
+        self.sketch = ""
         self._answer = False
         self._notice = None    # (Text, Ablaufzeit)
         self._phase = None
@@ -123,6 +126,9 @@ class UI:
         if self._question is not None:
             # im Uhrzeigersinn zum Ja, zurueck zum Nein
             self._answer = steps > 0
+        elif self._info is not None:
+            last = max(len(self._info_lines()) - self.rows, 0)
+            self._info = min(max(self._info + steps, 0), last)
         elif self._jog is not None:
             self._adjust_jog(steps)
         elif self._step_edit is not None:
@@ -166,6 +172,9 @@ class UI:
                 self._execute(action, now)
             else:
                 self._close_menu()
+            return
+        if self._info is not None:
+            self._info = None
             return
         if self._jog is not None:
             self._finish_jog(now)
@@ -218,6 +227,8 @@ class UI:
         elif action.kind == "ftemp":
             low, high = self._ftemp_limits()
             self._ftemp_edit = min(max(self._ftemp, low), high)
+        elif action.kind == "info":
+            self._info = 0
         elif action.kind == "object_current":
             # die Duese wandert weiter: die Rueckfrage nennt das Objekt von jetzt
             current = next((obj for obj in self._printer.print_objects if obj.current and not obj.excluded), None)
@@ -241,6 +252,8 @@ class UI:
             self._notice = None
         elif self._question is not None:
             self._question = None
+        elif self._info is not None:
+            self._info = None
         elif self._edit is not None:
             self._edit = None
         elif any(edit is not None for edit in self._value_edits()):
@@ -385,6 +398,7 @@ class UI:
         if menu.firmware_restart:
             actions.append(Action("rpc", t("firmware_restart"), "printer.firmware_restart", confirm=True, when="host"))
         actions.append(Action("refresh", t("refresh"), when="display"))
+        actions.append(Action("info", t("info"), when="display"))
         if menu.reboot:
             actions.append(Action("rpc", t("reboot"), "machine.reboot", confirm=True, when="host"))
         if menu.shutdown:
@@ -433,6 +447,7 @@ class UI:
         self._menu, self._menu_id, self._stack = None, MAIN, []
         self._edit = self._jog = self._step_edit = self._speed_edit = self._ftemp_edit = self._fan_edit = None
         self._z_edit = self._z_step_edit = None
+        self._info = None
 
     def _enter_menu(self, menu_id: str) -> None:
         self._stack.append((self._menu_id, self._cursor))
@@ -701,6 +716,8 @@ class UI:
             return self._render_notice(ctx)
         if self._question is not None:
             return self._render_question(ctx)
+        if self._info is not None:
+            return self._render_info(ctx)
         if self._edit is not None:
             return self._render_edit(ctx)
         if self._jog is not None:
@@ -770,6 +787,18 @@ class UI:
             right = answers[index] if index < len(answers) else ""
             lines.append("|%s| %s" % ("".join(cells), screen.fit(right, self.cols - width - 3)))
         return ctx.finish(lines)
+
+    def _info_lines(self) -> list:
+        """Versionen: Dienst, Sketch, Klipper, Moonraker, Firmware jeder MCU.
+        "!" = MCU-Firmware passt nicht zu Klipper."""
+        rows = [(self._t("service"), __version__), ("Sketch", self.sketch or "-")]
+        rows += [(name, ("!" if differs else "") + version) for name, version, differs in self._printer.versions]
+        return [screen.spread(name, version, self.cols) for name, version in rows]
+
+    def _render_info(self, ctx) -> list:
+        lines = self._info_lines()
+        self._info = min(self._info, max(len(lines) - self.rows, 0))
+        return ctx.finish(lines[self._info : self._info + self.rows])
 
     def _degrees(self, value: float) -> str:
         return "%d°" % round(value) if value > 0 else self._t("off")

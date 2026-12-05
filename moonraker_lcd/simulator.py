@@ -120,6 +120,10 @@ class SimulatedClient:
         self.printer.update_objects(base_objects())
         self.printer.set_files(FILES)
         self.printer.mcus = list(MCUS)
+        # zboard mit aelterer Firmware: so sieht man den Hinweis auf der Info-Seite
+        self.printer.klipper_version = "v0.13.0-827-g29d4ec2d"
+        self.printer.moonraker_version = "v0.11.0-0-g985c1d0"
+        self.printer.mcu_versions = {"mcu": "v0.13.0-827-g29d4ec2d", "mcu zboard": "v0.13.0-595-gb0e6ca45"}
         self.printer.set_undervoltage(False, time.monotonic())
         self.printer.update_proc_stats(
             {"cpu_temp": 51.5, "system_cpu_usage": {"cpu": 12.0},
@@ -243,6 +247,7 @@ def simulated_service(config) -> Service:
     service = Service.__new__(Service)
     service._setup(config)
     service.client = SimulatedClient(service.printer, service.display.wake)
+    service.ui.sketch = "Simulator"
     return service
 
 

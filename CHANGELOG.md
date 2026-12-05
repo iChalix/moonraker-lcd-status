@@ -13,6 +13,13 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* Menü System › Info: Versionen von Dienst, Sketch des Displays, Klipper,
+  Moonraker und der Firmware jeder Klipper-MCU. Eine MCU-Firmware mit anderem
+  Stand als Klipper ist mit `!` markiert (neu flashen); eigene Firmware wie die
+  des Cartographer wird nicht verglichen.
+
 ## [1.13.2] - 2026-12-05
 
 ### Behoben

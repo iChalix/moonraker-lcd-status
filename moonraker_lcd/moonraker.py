@@ -179,11 +179,13 @@ class MoonrakerClient:
     async def _refresh_klippy(self) -> None:
         info = await self.call("server.info")
         state = str(info.get("klippy_state", "")).lower()
+        self._printer.moonraker_version = str(info.get("moonraker_version") or "")
         message = ""
         if info.get("klippy_connected", state not in ("", "disconnected")):
             try:
                 details = await self.call("printer.info")
                 message = details.get("state_message", "") if state != "ready" else ""
+                self._printer.klipper_version = str(details.get("software_version") or "")
                 self._printer.hostname = details.get("hostname", "") or self._printer.hostname
             except (RpcError, asyncio.TimeoutError):
                 pass
@@ -220,7 +222,7 @@ class MoonrakerClient:
         self._on_change()
 
     async def _update_mcu_stats(self) -> None:
-        objects = {name: ["last_stats"] for name in self._printer.mcus}
+        objects = {name: ["last_stats", "mcu_version"] for name in self._printer.mcus}
         result = await self.call("printer.objects.query", {"objects": objects})
         status = result.get("status") if isinstance(result, dict) else None
         self._printer.update_mcu_stats(status or {}, time.monotonic())

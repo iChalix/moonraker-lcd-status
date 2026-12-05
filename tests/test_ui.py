@@ -298,7 +298,7 @@ class MenuTest(unittest.TestCase):
     def test_system_menu(self):
         ui, calls = make_ui(make_printer())
         self.assertEqual(self.system_labels(ui),
-                         ["Zurück", "Klipper neu starten", "Firmware-Neustart", "Anzeige auffrischen"])
+                         ["Zurück", "Klipper neu starten", "Firmware-Neustart", "Anzeige auffrischen", "Info"])
         self.select(ui, "System")
         self.select_here(ui, "Klipper neu starten")
         self.assertEqual(ui.render(1.0, WALL)[:2], ["Klipper neu starten ", "Sicher?             "])
@@ -309,15 +309,15 @@ class MenuTest(unittest.TestCase):
     def test_klipper_restart_never_while_printing_but_after_a_fault(self):
         printer = printing_printer()
         ui, _ = make_ui(printer)
-        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen"])
+        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen", "Info"])
         printer.set_klippy("error", "Config error")
         self.assertIn("Klipper neu starten", self.system_labels(ui))
         printer.set_online(False)
-        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen"])
+        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen", "Info"])
         config = Config()
         config.menu.klipper_restart = config.menu.firmware_restart = False
         ui, _ = make_ui(make_printer(config), config)
-        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen"])
+        self.assertEqual(self.system_labels(ui), ["Zurück", "Anzeige auffrischen", "Info"])
 
     def test_disabled_menu(self):
         config = Config()

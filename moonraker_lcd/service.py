@@ -174,6 +174,7 @@ class Display:
         if not ident.lcd_found:
             LOGGER.warning("Arduino findet kein LCD am I2C-Bus - Verdrahtung SDA/SCL pruefen")
         self._ui.resize(ident.cols, ident.rows)
+        self._ui.sketch = ident.sketch
         display = self._config.display
         shown, light = [None] * ident.rows, None
         await self._upload_glyphs()

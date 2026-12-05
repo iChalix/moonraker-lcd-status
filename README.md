@@ -507,6 +507,19 @@ Im Menü stehen außerdem:
   Änderung an der `printer.cfg`), „Firmware-Neustart“, „Anzeige auffrischen“
   und mit `[menu] reboot`/`shutdown = yes` „Pi neu starten“/„Pi herunterfahren“.
   Neustarts und Herunterfahren mit Rückfrage und nie während eines Drucks.
+  „Info“ zeigt die Versionen: Dienst, Sketch des Displays, Klipper, Moonraker
+  und die Firmware jeder MCU (durchdrehen, Klick führt zurück). `!` vor einer
+  MCU-Firmware heißt: anderer Stand als Klipper auf dem Pi, die MCU sollte neu
+  geflasht werden. `*` steht für einen Stand mit lokalen Änderungen (`-dirty`).
+
+  ```
+  +--------------------+   +--------------------+
+  |Dienst        1.14.0|   |Moonraker    v0.11.0|
+  |Sketch         1.0.1|   |mcu     !v0.13.0-595|
+  |Klipper     v0.14.0*|   |zboard       v0.14.0|
+  |Moonraker    v0.11.0|   |cartographer   5.0.0|
+  +--------------------+   +--------------------+
+  ```
 * **Not-Aus** – direkt unter „Zurück“, solange Klipper läuft, auch beim Drucken
   und Homing: nach der Rückfrage „Sicher?“ (Nein ist vorgewählt) hält Klipper
   sofort an (`M112`). Danach steht „Firmware-Neustart“ im Menü. Rückfrage

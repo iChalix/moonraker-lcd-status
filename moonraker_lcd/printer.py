@@ -151,6 +151,23 @@ def object_labels(names) -> list:
     return labels
 
 
+_VERSION = re.compile(r"^(v?\d+(?:\.\d+)*)(?:-(\d+))?(?:-g[0-9a-f]+)?(-dirty)?$")
+
+
+def short_version(version: str) -> str:
+    """Kurz fuers Display: "v0.12.0-245-g1f3a5b8c-dirty" -> "v0.12.0-245*",
+    "v0.11.0-0-g985c1d0" -> "v0.11.0", "CARTOGRAPHER 5.0.0" -> "5.0.0"."""
+    version = str(version or "").strip()
+    found = _VERSION.match(version)
+    if not found:
+        # eigene Firmware, z. B. "CARTOGRAPHER 5.0.0": der Name steht schon davor
+        return version.rsplit(" ", 1)[-1]
+    base, commits, dirty = found.groups()
+    if commits and commits != "0":
+        base += "-" + commits
+    return base + ("*" if dirty else "")
+
+
 def is_extruder(name: str) -> bool:
     return name.startswith("extruder") and name[len("extruder"):].isdigit() or name == "extruder"
 
@@ -176,6 +193,10 @@ class Printer:
         self.klippy_message = ""
         self.hostname = ""
         self.addresses: list = []
+        #: Versionen fuer die Info-Seite (leer = unbekannt)
+        self.klipper_version = ""
+        self.moonraker_version = ""
+        self.mcu_versions: dict = {}
         self.cpu_temp = None
         self.cpu_load = None
         self.memory_load = None
@@ -258,6 +279,8 @@ class Printer:
         """``last_stats`` der MCUs (alle paar Sekunden abgefragt)."""
         for name in self.mcus:
             entry = status.get(name) if isinstance(status, dict) else None
+            if isinstance(entry, dict) and entry.get("mcu_version"):
+                self.mcu_versions[name] = str(entry["mcu_version"])
             stats = entry.get("last_stats") if isinstance(entry, dict) else None
             if not isinstance(stats, dict) or stats.get("bytes_retransmit") is None:
                 continue
@@ -270,6 +293,23 @@ class Printer:
             while now - history[0][0] > MCU_WINDOW:
                 history.pop(0)
         self._update_alerts(now)
+
+    @property
+    def versions(self) -> list:
+        """(Name, Version, weicht ab) fuer Klipper, Moonraker und jede MCU.
+
+        "Weicht ab": Die MCU hat Klipper-Firmware (Version mit "v") eines anderen
+        Stands als Klipper auf dem Pi - neu flashen. Eigene Firmware wie die des
+        Cartographer zaehlt nicht.
+        """
+        host = short_version(self.klipper_version)
+        rows = [("Klipper", host or "-", False), ("Moonraker", short_version(self.moonraker_version) or "-", False)]
+        for name in self.mcus:
+            version = self.mcu_versions.get(name, "")
+            own = short_version(version)
+            differs = bool(host and own.startswith("v") and own.rstrip("*") != host.rstrip("*"))
+            rows.append((self._mcu_name(name), own or "-", differs))
+        return rows
 
     def _mcu_name(self, name: str) -> str:
         if name in self._config.names:
