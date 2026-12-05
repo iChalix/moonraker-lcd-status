@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-05
+
 ### Neu
 
 * ESP-Firmware esp-1.1.0: Ist kein Drucker verbunden, wird das Display nach
