@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-05
+
 ### Neu
 
 * Menü System › Info: Versionen von Dienst, Sketch des Displays, Klipper,
