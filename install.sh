@@ -120,6 +120,15 @@ if [ "$WITH_SERVICE" = "1" ]; then
         "${SRC_DIR}/scripts/moonraker-lcd.service" > "$TMP_UNIT"
     sudo install -m 644 "$TMP_UNIT" "/etc/systemd/system/${NAME}.service"
     rm -f "$TMP_UNIT"
+    if [ "$NAME" != "moonraker-lcd" ]; then
+        # Moonraker startet nach einem Update nur "moonraker-lcd" neu (unter
+        # managed_services ist nichts anderes erlaubt) - die Instanz haengt sich an
+        DROPIN_DIR="/etc/systemd/system/${NAME}.service.d"
+        sudo mkdir -p "$DROPIN_DIR"
+        printf '# startet mit moonraker-lcd neu, z. B. nach einem Update ueber Moonraker\n[Unit]\nPartOf=moonraker-lcd.service\n' \
+            | sudo tee "${DROPIN_DIR}/partof.conf" >/dev/null
+        echo "startet mit moonraker-lcd neu (PartOf)"
+    fi
     sudo systemctl daemon-reload
     sudo systemctl enable "${NAME}.service"
     if [ "$PORT_OK" = "1" ]; then
@@ -162,7 +171,11 @@ Fuer Updates ueber Mainsail/Fluidd in moonraker.conf ergaenzen:
   primary_branch: main
   virtualenv: ${VENV_DIR}
   requirements: requirements.txt
-  managed_services: ${NAME}
+  managed_services: moonraker-lcd
+
+(Nur einmal, auch bei mehreren Instanzen: Moonraker erlaubt unter
+managed_services keinen anderen Dienst. Weitere Instanzen starten ueber
+PartOf mit moonraker-lcd neu.)
 
 Den Dienst fuer Moonraker freigeben (einmalig) und Moonraker neu starten:
   echo ${NAME} >> $(dirname "$CONFIG_DIR")/moonraker.asvc

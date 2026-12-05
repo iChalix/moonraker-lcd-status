@@ -619,9 +619,12 @@ when = always
 
 Für ein zweites Display oder einen zweiten Drucker:
 `./install.sh --instance name` legt einen eigenen Dienst mit eigener
-Konfiguration `moonraker-lcd-name.conf` an. Moonraker startet nach einem Update
-nur die Dienste unter `managed_services` neu – den weiteren dort ergänzen, z. B.
-`managed_services: moonraker-lcd moonraker-lcd-name`.
+Konfiguration `moonraker-lcd-name.conf` an. Unter `managed_services` erlaubt
+Moonraker nur `moonraker-lcd` – dort bleibt es dabei. Damit die Instanz nach
+einem Update trotzdem neu startet, hängt `install.sh` sie per systemd an
+`moonraker-lcd` an (`PartOf=moonraker-lcd.service` in
+`/etc/systemd/system/moonraker-lcd-name.service.d/partof.conf`). Einmalig noch
+`moonraker-lcd-name` in `~/printer_data/moonraker.asvc` eintragen.
 
 ## Updates über Moonraker
 

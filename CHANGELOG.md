@@ -13,6 +13,14 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Behoben
+
+* Weitere Instanzen (`install.sh --instance`): Der empfohlene Eintrag
+  `managed_services: moonraker-lcd moonraker-lcd-name` ist in Moonraker
+  ungültig und erzeugte eine Warnung. Jetzt bleibt dort nur `moonraker-lcd`, und
+  `install.sh` hängt die Instanz per systemd an (`PartOf=moonraker-lcd.service`),
+  sodass sie nach einem Update mit neu startet.
+
 ## [1.13.1] - 2026-12-05
 
 ### Behoben
