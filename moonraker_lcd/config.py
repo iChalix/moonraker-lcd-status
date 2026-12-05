@@ -43,7 +43,7 @@ DEFAULT_CONFIG_PATHS = (
     "./moonraker-lcd.conf",
 )
 
-PAGES = ("status", "temperatures", "print", "system")
+PAGES = ("status", "temperatures", "print", "system", "mcu")
 PROGRESS_SOURCES = ("auto", "display", "sdcard")
 ETA_SOURCES = ("auto", "slicer", "file")
 WHEN = ("always", "idle", "printing", "paused", "active")
@@ -73,6 +73,10 @@ class SerialConfig:
     #: hoechste Pause zwischen Verbindungsversuchen; sie verdoppelt sich ab 3 s
     #: bei jedem Fehlschlag, damit ein haengender Arduino den USB-Hub nicht flutet
     reconnect_max: float = 60.0
+    #: DTR beim Oeffnen nicht setzen: der Arduino startet nicht neu. Der Reset
+    #: loest am CH340 oft USB-Fehler aus, die an einem einfachen Hub auch
+    #: Klipper-MCUs stoeren.
+    avoid_reset: bool = True
 
     @property
     def listen(self):
@@ -97,6 +101,15 @@ class DisplayConfig:
     #: LCD regelmaessig neu initialisieren (Stoerungen), Sekunden, 0 = aus
     reinit_interval: float = 300.0
     clock_12h: bool = False
+
+
+@dataclass
+class WarningsConfig:
+    #: Warnung, wenn eine Klipper-MCU im Mittel der letzten 5 Minuten so viele
+    #: Bytes je Minute wiederholen musste (USB-Stoerung), 0 = aus
+    retransmits: int = 50
+    #: Warnung bei Unterspannung des Raspberry Pi
+    undervoltage: bool = True
 
 
 @dataclass
@@ -187,6 +200,7 @@ class Config:
     display: DisplayConfig = field(default_factory=DisplayConfig)
     encoder: EncoderConfig = field(default_factory=EncoderConfig)
     progress: ProgressConfig = field(default_factory=ProgressConfig)
+    warnings: WarningsConfig = field(default_factory=WarningsConfig)
     menu: MenuConfig = field(default_factory=MenuConfig)
     #: Klipper-Objekt -> Anzeigename
     names: dict = field(default_factory=dict)
@@ -195,7 +209,7 @@ class Config:
     log_level: str = "info"
     source: str = "<defaults>"
 
-    def warnings(self) -> list:
+    def notes(self) -> list:
         notes = []
         if not self.serial.port:
             notes.append("[serial] port ist nicht gesetzt - es wird nichts angezeigt.")
@@ -221,7 +235,7 @@ class Config:
                 "%s %d/%d" % (p.label, p.extruder, p.bed) for p in self.menu.preheats))
         for item in self.menu.items:
             lines.append("  Menuepunkt: %s (%s)" % (item.label, item.when))
-        for note in self.warnings():
+        for note in self.notes():
             lines.append("  Hinweis   : %s" % note)
         return "\n".join(lines)
 
@@ -267,12 +281,13 @@ def _list(value: str) -> list:
 
 _SECTIONS = {
     "moonraker": {"url", "api_key", "api_key_file", "connect_timeout", "reconnect_min", "reconnect_max"},
-    "serial": {"port", "baudrate", "handshake_timeout", "wrong_device_delay", "reconnect_max"},
+    "serial": {"port", "baudrate", "handshake_timeout", "wrong_device_delay", "reconnect_max", "avoid_reset"},
     "display": {
         "language", "charset", "name", "pages", "auto_rotate", "page_timeout", "backlight_timeout",
         "refresh_interval", "reinit_interval", "clock_12h", "hide",
     },
     "encoder": {"enabled", "reverse"},
+    "warnings": {"retransmits", "undervoltage"},
     "progress": {"source", "eta"},
     "menu": {
         "enabled", "timeout", "emergency_stop", "emergency_stop_confirm", "pause", "cancel", "firmware_restart", "print", "print_files", "homing", "move",
@@ -354,6 +369,7 @@ def _apply(cfg: Config, parser) -> None:
         s.handshake_timeout = sec.getfloat("handshake_timeout", s.handshake_timeout)
         s.wrong_device_delay = sec.getfloat("wrong_device_delay", s.wrong_device_delay)
         s.reconnect_max = sec.getfloat("reconnect_max", s.reconnect_max)
+        s.avoid_reset = sec.getboolean("avoid_reset", s.avoid_reset)
 
     if parser.has_section("display"):
         sec, d = parser["display"], cfg.display
@@ -374,6 +390,11 @@ def _apply(cfg: Config, parser) -> None:
         sec, e = parser["encoder"], cfg.encoder
         e.enabled = sec.getboolean("enabled", e.enabled)
         e.reverse = sec.getboolean("reverse", e.reverse)
+
+    if parser.has_section("warnings"):
+        sec, w = parser["warnings"], cfg.warnings
+        w.retransmits = sec.getint("retransmits", w.retransmits)
+        w.undervoltage = sec.getboolean("undervoltage", w.undervoltage)
 
     if parser.has_section("progress"):
         sec, p = parser["progress"], cfg.progress
@@ -475,6 +496,8 @@ def validate(cfg: Config) -> None:
         raise ConfigError("[serial] baudrate muss > 0 sein")
     if not 3 <= cfg.serial.reconnect_max <= 3600:
         raise ConfigError("[serial] reconnect_max muss zwischen 3 und 3600 Sekunden liegen")
+    if cfg.warnings.retransmits < 0:
+        raise ConfigError("[warnings] retransmits darf nicht negativ sein (0 = aus)")
     cfg.serial.listen  # prueft listen://-Adressen
     if cfg.moonraker.reconnect_min <= 0 or cfg.moonraker.connect_timeout <= 0:
         raise ConfigError("[moonraker] Zeiten muessen > 0 sein")

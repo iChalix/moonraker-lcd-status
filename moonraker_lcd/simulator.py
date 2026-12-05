@@ -26,6 +26,18 @@ FILES = [
 ]
 
 
+#: Klipper-MCUs des Scheindruckers
+MCUS = ("mcu", "mcu zboard")
+
+
+def mcu_stats(elapsed: float) -> dict:
+    """``last_stats`` nach ``elapsed`` Sekunden: kaum Wiederholungen."""
+    return {
+        name: {"last_stats": {"bytes_retransmit": 9 + int(elapsed // 600), "srtt": 0.004 if name == "mcu" else 0.003}}
+        for name in MCUS
+    }
+
+
 def base_objects() -> dict:
     return {
         "webhooks": {"state": "ready", "state_message": "Printer is ready"},
@@ -87,6 +99,8 @@ class SimulatedClient:
         self.printer.set_klippy("ready")
         self.printer.update_objects(base_objects())
         self.printer.set_files(FILES)
+        self.printer.mcus = list(MCUS)
+        self.printer.set_undervoltage(False, time.monotonic())
         self.printer.update_proc_stats(
             {"cpu_temp": 51.5, "system_cpu_usage": {"cpu": 12.0},
              "system_memory": {"total": 1000, "used": 380}}
@@ -98,6 +112,7 @@ class SimulatedClient:
         started = time.monotonic()
         while True:
             await asyncio.sleep(0.5)
+            self.printer.update_mcu_stats(mcu_stats(time.monotonic() - started), time.monotonic())
             if self.phase == "idle":
                 self._approach_targets()
             if self.phase == "idle" and time.monotonic() - started > IDLE_SECONDS:

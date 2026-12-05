@@ -81,9 +81,14 @@ def _fault(ctx: PageContext) -> list:
     return ctx.finish([screen.center(ctx.t(ctx.printer.phase.value), ctx.cols)] + lines)
 
 
+def _with_alerts(printer, message: str) -> str:
+    """Warnungen (USB, Spannung) vor die M117-Meldung."""
+    return " / ".join(printer.alerts + ([message] if message else []))
+
+
 def _idle(ctx: PageContext) -> list:
     printer = ctx.printer
-    message = printer.message
+    message = _with_alerts(printer, printer.message)
     state = ctx.t(printer.phase.value)
     clock = ctx.clock(ctx.wall)
     heaters = [h for h in printer.heaters if h.kind in ("extruder", "bed")]
@@ -119,6 +124,8 @@ def _job_title(ctx: PageContext) -> str:
         choices = [state, message or name]
     else:
         choices = [name, message] if message else [name]
+    if printer.alerts:
+        choices.insert(0, " / ".join(printer.alerts))
     if len(choices) == 1:
         return screen.ticker(choices[0], ctx.cols, ctx.now)
     index = int(ctx.now // TITLE_TIME) % len(choices)
@@ -208,17 +215,46 @@ def system_page(ctx: PageContext) -> list:
     address = printer.addresses[0] if printer.addresses else "-"
     if len(printer.addresses) > 1:
         address = printer.addresses[int(ctx.now // 4) % len(printer.addresses)]
-    load = "" if printer.cpu_load is None else "%s %d%%" % (ctx.t("load"), round(printer.cpu_load))
+    load = "" if printer.cpu_load is None else "%s %d%%" % (ctx.t("cpu_load"), round(printer.cpu_load))
     temp = "" if printer.cpu_temp is None else "CPU %.0f°" % printer.cpu_temp
     memory = "" if printer.memory_load is None else "%s %d%%" % (ctx.t("memory"), round(printer.memory_load))
     lines = [
         ctx.line(printer.hostname or ctx.t("system"), ctx.clock(ctx.wall)),
         address,
         ctx.line(temp, load),
-        ctx.line(memory, ctx.t(printer.phase.value)),
+        ctx.line(memory, _voltage(ctx)),
     ]
     if ctx.rows < 4:
         lines = [address, ctx.line(temp, load)]
+    return ctx.finish(lines)
+
+
+def _voltage(ctx: PageContext) -> str:
+    printer = ctx.printer
+    if printer.undervoltage is None:
+        return ctx.t(printer.phase.value)
+    return ctx.t("voltage_low" if printer.undervoltage_warning(ctx.now) else "voltage_ok")
+
+
+def mcu_pages(ctx: PageContext) -> int:
+    return max(1, math.ceil(len(ctx.printer.mcu_links) / ctx.rows))
+
+
+def mcu_page(ctx: PageContext, part: int = 0) -> list:
+    """Je Klipper-MCU: wiederholte Bytes je Minute (5 min) und Antwortzeit."""
+    links = ctx.printer.mcu_links[part * ctx.rows : (part + 1) * ctx.rows]
+    if not links:
+        return ctx.finish([ctx.t("connections"), "-"])
+    limit = ctx.config.warnings.retransmits
+    lines = []
+    for link in links:
+        rate = "-" if link.per_minute is None else "%d/min" % round(link.per_minute)
+        if limit > 0 and link.per_minute is not None and link.per_minute >= limit:
+            rate = "!" + rate
+        right = rate if link.srtt is None else "%s %dms" % (rate, round(link.srtt * 1000))
+        if len(link.name) + 1 + len(right) > ctx.cols:
+            right = rate  # der Name ist wichtiger als die Antwortzeit
+        lines.append(ctx.line(link.name, right))
     return ctx.finish(lines)
 
 
@@ -235,4 +271,7 @@ def page_list(ctx: PageContext) -> list:
             pages.append(lambda: print_page(ctx))
         elif name == "system":
             pages.append(lambda: system_page(ctx))
+        elif name == "mcu":
+            for part in range(mcu_pages(ctx)):
+                pages.append(lambda part=part: mcu_page(ctx, part))
     return pages

@@ -350,6 +350,44 @@ Antwortet der Arduino nicht mehr, versucht der Dienst es erst nach 3 s, dann nac
 verschwunden (abgesteckt), schaut er weiter alle 3 s nach, das kostet keinen
 USB-Verkehr.
 
+Außerdem schont der Dienst den USB-Bus:
+
+* Er öffnet den Port, ohne den Arduino neu zu starten (DTR bleibt aus). Der
+  Neustart beim Öffnen löst am CH340 oft selbst USB-Fehler aus. Wer den Neustart
+  doch will: `[serial] avoid_reset = no`.
+* Reißt die Verbindung **während eines Drucks** ab, versucht er es nicht weiter,
+  bis der Druck vorbei ist oder der Arduino neu angesteckt wurde. Jeder Versuch an
+  einem gestörten CH340 erzeugt neue Fehler, die eine Klipper-MCU am selben Hub
+  treffen können. Das Display bleibt solange stehen, der Druck läuft weiter.
+
+### Warnungen: USB-Störung und Unterspannung
+
+Der Dienst fragt alle 5 s bei Klipper nach, wie viele Bytes jede MCU wiederholen
+musste (`last_stats` in Moonraker). Steigt das im Mittel der letzten 5 Minuten
+über `[warnings] retransmits` (50 Bytes je Minute) und hält das 2 Minuten an,
+zeigt die Statusseite „USB-Störung zboard (80/min)“, die Beleuchtung bleibt an
+und das Log meldet es. Das ist oft der Vorbote von „Lost communication with MCU“.
+
+Ebenso warnt er bei **Unterspannung** des Pi („Unterspannung!“, noch 5 Minuten
+nach dem letzten Mal). Die Spannung liest er aus dem Kernel
+(`/sys/class/hwmon/*/in0_lcrit_alarm`, wenn Moonraker auf demselben Pi läuft) und
+aus Moonraker (`machine.proc_stats`, `throttled_state`). Abschalten mit
+`[warnings] undervoltage = no`, die USB-Warnung mit `retransmits = 0`.
+
+Die Seite **Verbindungen** (`mcu` in `[display] pages`) zeigt die Werte je MCU,
+dahinter die Antwortzeit; „!“ markiert eine MCU über der Grenze:
+
+```
++--------------------+
+|mcu        0/min 2ms|
+|zboard     4/min 3ms|
+|auxboard !80/min 4ms|
+|cartographer   0/min|
++--------------------+
+```
+
+Die Systemseite zeigt rechts unten „Spannung ok“ oder „Unterspannung“.
+
 ## Netzwerk-Display (ESP8266)
 
 Statt per USB kann das Display über WLAN laufen. Dann steuert ein ESP8266
@@ -584,6 +622,9 @@ Projektordner ausführen.
 | Log: „Arduino findet kein LCD“ | Verdrahtung SDA→A4, SCL→A5, GND, 5V |
 | Log: „keine Kennung“ | falscher Port oder anderer Sketch auf dem Arduino |
 | Klipper verliert eine MCU, `dmesg` zeigt `-71`/`-32` am CH340 | Arduino und MCU am selben einfachen Hub, siehe [oben](#nicht-an-denselben-einfachen-hub-wie-eine-klipper-mcu) |
+| „USB-Störung …“ auf der Statusseite | Klipper muss Daten an diese MCU wiederholen: Kabel, Hub, Stromversorgung prüfen, siehe [Warnungen](#warnungen-usb-störung-und-unterspannung) |
+| „Unterspannung!“ | Netzteil des Pi zu schwach oder Kabel zu dünn; Abhilfe: eigenes 5-V-Netzteil |
+| Display bleibt beim Drucken stehen, Log: „neuer Versuch erst nach dem Druck“ | Gewollt nach einem USB-Fehler; es kommt nach dem Druck oder nach neuem Anstecken wieder |
 | Drehrichtung verkehrt | `[encoder] reverse = yes` |
 | Eine Rastung springt zwei Seiten oder keine | Der Sketch erkennt 2 oder 4 Flanken pro Rastung selbst (ab Sketch 1.0.1). Sonst `ENCODER_STEPS` im Sketch fest auf 2 bzw. 4 |
 | Falsche Zeichen statt ä, ö, °  | `[display] charset = a02` oder `ascii` |

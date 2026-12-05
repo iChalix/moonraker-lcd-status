@@ -86,14 +86,14 @@ class NavigationTest(unittest.TestCase):
         ui, _ = make_ui(make_printer())
         first = ui.render(0.0, WALL)
         seen = [first]
-        for _ in range(3):
+        for _ in range(4):
             ui.rotate(1, 1.0)
             seen.append(ui.render(1.0, WALL))
-        self.assertEqual(len({tuple(page) for page in seen}), 4)
+        self.assertEqual(len({tuple(page) for page in seen}), 5)
         ui.rotate(1, 1.0)
         self.assertEqual(ui.render(1.0, WALL), first)
         ui.rotate(-1, 1.0)
-        self.assertEqual(ui.render(1.0, WALL), seen[3])
+        self.assertEqual(ui.render(1.0, WALL), seen[4])
 
     def test_returns_to_first_page(self):
         ui, _ = make_ui(make_printer())

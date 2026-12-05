@@ -9,6 +9,7 @@ import socket as socket_module
 import time
 from urllib.parse import urlparse
 
+from . import health
 from .config import MoonrakerConfig
 
 LOGGER = logging.getLogger(__name__)
@@ -20,6 +21,7 @@ except ImportError:  # pragma: no cover
 
 POLL_NOT_READY = 5.0
 SYSTEM_INFO_INTERVAL = 60.0
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
 class MoonrakerUnavailable(RuntimeError):
@@ -50,6 +52,8 @@ class MoonrakerClient:
         self._pending: dict = {}
         self._socket = None
         self._tasks: set = set()
+        #: Moonraker laeuft auf diesem Rechner: dessen Spannung ist die des Druckers
+        self._local = urlparse(config.url).hostname in LOCAL_HOSTS
 
     # ------------------------------------------------------------------ oeffentlich
 
@@ -139,15 +143,24 @@ class MoonrakerClient:
                 self._tasks.clear()
 
     async def _poll_loop(self) -> None:
-        """Klipper-Zustand nachfragen, solange er nicht bereit ist; IP-Adressen."""
+        """Klipper-Zustand nachfragen, solange er nicht bereit ist; IP-Adressen;
+        Verbindungsqualitaet der MCUs und Unterspannung."""
         next_info = 0.0
         while True:
             if time.monotonic() >= next_info:
                 next_info = time.monotonic() + SYSTEM_INFO_INTERVAL
                 await self._optional(self._update_system_info())
+                await self._optional(self._update_throttled())
             await asyncio.sleep(POLL_NOT_READY)
+            if self._local:
+                active = health.undervoltage()
+                if active is not None:
+                    self._printer.set_undervoltage(active, time.monotonic())
             if self._printer.klippy_state != "ready":
                 await self._refresh_klippy()
+            elif self._printer.mcus:
+                await self._optional(self._update_mcu_stats())
+            self._on_change()
 
     def _spawn(self, coroutine) -> None:
         # Aufrufe aus der Leseschleife heraus brauchen eine eigene Aufgabe: Ihre
@@ -206,6 +219,23 @@ class MoonrakerClient:
         self._printer.set_files(await self.call("server.files.list", {"root": "gcodes"}))
         self._on_change()
 
+    async def _update_mcu_stats(self) -> None:
+        objects = {name: ["last_stats"] for name in self._printer.mcus}
+        result = await self.call("printer.objects.query", {"objects": objects})
+        status = result.get("status") if isinstance(result, dict) else None
+        self._printer.update_mcu_stats(status or {}, time.monotonic())
+
+    async def _update_throttled(self) -> None:
+        # aeltere Moonraker kennen proc_stats nicht oder antworten anders: dann eben keine Warnung
+        result = await self.call("machine.proc_stats")
+        self._set_throttled(result.get("throttled_state") if isinstance(result, dict) else None)
+
+    def _set_throttled(self, state) -> None:
+        active = health.throttled_undervoltage(state)
+        if active is not None:
+            self._printer.set_undervoltage(active, time.monotonic())
+            self._on_change()
+
     async def _update_system_info(self) -> None:
         self._printer.update_system_info(await self.call("machine.system_info"))
         self._on_change()
@@ -241,6 +271,9 @@ class MoonrakerClient:
                 self._printer.update_objects(params[0])
                 self._check_metadata()
                 self._on_change()
+        elif method == "notify_cpu_throttled":
+            if params:
+                self._set_throttled(params[0])
         elif method == "notify_proc_stat_update":
             if params and isinstance(params[0], dict):
                 self._printer.update_proc_stats(params[0])

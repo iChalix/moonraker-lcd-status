@@ -643,7 +643,7 @@ class UI:
         if timeout <= 0:
             return True
         phase = self._printer.phase
-        if phase.active or phase.fault or phase is Phase.BUSY:
+        if phase.active or phase.fault or phase is Phase.BUSY or self._printer.alerts:
             return True
         if any(heater.heating for heater in self._printer.heaters):
             return True

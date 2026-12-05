@@ -121,13 +121,37 @@ class LcdLink:
     def _open_blocking(self):
         if not os.path.exists(self._config.port):
             raise PortMissing("%s ist nicht vorhanden" % self._config.port)
+        port = pyserial.Serial()
+        port.port = self._config.port
+        port.baudrate = self._config.baudrate
+        port.timeout = 0
+        port.write_timeout = 2.0
+        # nie einen Port mitbenutzen, den z. B. Klipper offen hat
+        port.exclusive = True
+        if self._config.avoid_reset:
+            # vor dem Oeffnen gesetzt, uebernimmt pyserial es direkt beim Oeffnen:
+            # keine Reset-Flanke am Arduino
+            port.dtr = False
+            port.rts = False
         try:
-            # exclusive: nie einen Port mitbenutzen, den z. B. Klipper offen hat
-            return pyserial.Serial(
-                self._config.port, self._config.baudrate, timeout=0, write_timeout=2.0, exclusive=True
-            )
+            port.open()
         except (OSError, ValueError, pyserial.SerialException) as exc:
             raise LinkError("%s: %s" % (self._config.port, exc)) from exc
+        return port
+
+    def signature(self):
+        """Kennzeichen des Geraeteknotens; aendert sich, wenn sich der Arduino neu anmeldet.
+
+        Nur ein Blick ins Dateisystem, ohne USB-Verkehr. ``None``: Port fehlt.
+        """
+        if self.network or not self._config.port:
+            return None
+        try:
+            target = os.path.realpath(self._config.port)
+            info = os.stat(target)
+        except OSError:
+            return None
+        return target, info.st_ino, info.st_ctime_ns
 
     # ------------------------------------------------------------------ Netzwerk
 
@@ -229,13 +253,17 @@ class LcdLink:
             raise
 
     async def _handshake(self) -> protocol.Ident:
-        # Das Oeffnen startet den Arduino neu; er meldet sich danach von selbst.
-        # Uebers Netz startet nichts neu: gleich fragen.
-        deadline = time.monotonic() + self._config.handshake_timeout
-        wait = 0.2 if self.network else min(2.0, self._config.handshake_timeout / 2)
+        # Mit Reset meldet sich der Arduino nach dem Bootloader von selbst. Ohne
+        # Reset (avoid_reset) und uebers Netz: gleich fragen.
+        started = time.monotonic()
+        deadline = started + self._config.handshake_timeout
+        quick = self.network or self._config.avoid_reset
+        wait = 0.2 if quick else min(2.0, self._config.handshake_timeout / 2)
         while True:
             try:
-                return await asyncio.wait_for(asyncio.shield(self._ident_future), wait)
+                ident = await asyncio.wait_for(asyncio.shield(self._ident_future), wait)
+                LOGGER.debug("Kennung nach %.2f s", time.monotonic() - started)
+                return ident
             except asyncio.TimeoutError:
                 pass
             if self._broken:

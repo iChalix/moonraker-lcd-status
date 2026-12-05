@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import enum
+import logging
 import time
 from dataclasses import dataclass
 
 from .config import Config
 from .screen import clean
+
+LOGGER = logging.getLogger(__name__)
 
 #: Immer benoetigte Klipper-Objekte und die Felder daraus
 BASE_OBJECTS = {
@@ -29,6 +32,13 @@ BASE_OBJECTS = {
 HEATER_FIELDS = ["temperature", "target"]
 HEATER_PREFIXES = ("heater_generic ", "temperature_fan ")
 SENSOR_PREFIXES = ("temperature_sensor ",)
+#: Zeitfenster fuer die Wiederholungsrate der MCUs (Sekunden)
+MCU_WINDOW = 300.0
+#: so viel Fenster braucht eine Rate fuer die Anzeige bzw. fuer eine Warnung
+MCU_MIN_SPAN = 30.0
+MCU_ALERT_SPAN = 120.0
+#: so lange bleibt die Unterspannungswarnung nach dem letzten Auftreten stehen
+UNDERVOLTAGE_HOLD = 300.0
 
 
 class Phase(enum.Enum):
@@ -75,6 +85,20 @@ class Heater:
         return self.target > 0
 
 
+@dataclass(frozen=True)
+class McuLink:
+    """Verbindungsqualitaet einer Klipper-MCU aus ``last_stats``."""
+
+    object: str
+    name: str
+    #: wiederholte Bytes je Minute im Zeitfenster, ``None`` = noch zu wenig Daten
+    per_minute: object
+    #: Antwortzeit (Sekunden) laut Klipper
+    srtt: object
+    #: Laenge des Zeitfensters in Sekunden
+    span: float
+
+
 def is_extruder(name: str) -> bool:
     return name.startswith("extruder") and name[len("extruder"):].isdigit() or name == "extruder"
 
@@ -107,6 +131,15 @@ class Printer:
         self.macros: set = set()
         #: G-Code-Dateien (Pfad unter "gcodes"), die neueste zuerst
         self.files: list = []
+        #: Klipper-MCUs ("mcu", "mcu zboard", ...)
+        self.mcus: list = []
+        self._mcu_history: dict = {}
+        #: Unterspannung jetzt; ``None`` = unbekannt
+        self.undervoltage = None
+        self._undervoltage_seen = None
+        #: aktuelle Warnungen als Text (USB-Stoerung, Unterspannung)
+        self.alerts: list = []
+        self._alert_keys: set = set()
 
     # ----------------------------------------------------------- Eingang
 
@@ -117,6 +150,8 @@ class Printer:
             self.klippy_message = ""
             self.objects = {}
             self.cpu_load = self.cpu_temp = self.memory_load = None
+            self._mcu_history = {}
+            self._update_alerts(time.monotonic())
 
     def set_klippy(self, state: str, message: str = "") -> None:
         self.klippy_state = (state or "").lower()
@@ -124,6 +159,7 @@ class Printer:
 
     def reset_objects(self) -> None:
         self.objects = {}
+        self._mcu_history = {}
 
     def update_objects(self, status: dict) -> None:
         for name, values in status.items():
@@ -164,9 +200,76 @@ class Printer:
                     found.append(entry.get("address", ""))
         self.addresses = [address for address in found if address]
 
+    # ----------------------------------------------------------- Verbindung und Spannung
+
+    def update_mcu_stats(self, status: dict, now: float) -> None:
+        """``last_stats`` der MCUs (alle paar Sekunden abgefragt)."""
+        for name in self.mcus:
+            entry = status.get(name) if isinstance(status, dict) else None
+            stats = entry.get("last_stats") if isinstance(entry, dict) else None
+            if not isinstance(stats, dict) or stats.get("bytes_retransmit") is None:
+                continue
+            retransmit = number(stats["bytes_retransmit"])
+            srtt = stats.get("srtt")
+            history = self._mcu_history.setdefault(name, [])
+            if history and retransmit < history[-1][1]:
+                history.clear()  # Klipper neu gestartet: Zaehler von vorn
+            history.append((now, retransmit, None if srtt is None else number(srtt)))
+            while now - history[0][0] > MCU_WINDOW:
+                history.pop(0)
+        self._update_alerts(now)
+
+    def _mcu_name(self, name: str) -> str:
+        if name in self._config.names:
+            return self._config.names[name]
+        return name.split(" ", 1)[-1]
+
+    @property
+    def mcu_links(self) -> list:
+        links = []
+        for name in self.mcus:
+            history = self._mcu_history.get(name) or []
+            span = history[-1][0] - history[0][0] if history else 0.0
+            per_minute = None
+            if span >= MCU_MIN_SPAN:
+                per_minute = (history[-1][1] - history[0][1]) * 60.0 / span
+            srtt = history[-1][2] if history else None
+            links.append(McuLink(name, self._mcu_name(name), per_minute, srtt, span))
+        return links
+
+    def set_undervoltage(self, active: bool, now: float) -> None:
+        """Unterspannung jetzt (Moonraker oder hwmon des Pi)."""
+        self.undervoltage = bool(active)
+        if active:
+            self._undervoltage_seen = now
+        self._update_alerts(now)
+
+    def undervoltage_warning(self, now: float) -> bool:
+        seen = self._undervoltage_seen
+        return seen is not None and (bool(self.undervoltage) or now - seen < UNDERVOLTAGE_HOLD)
+
+    def _update_alerts(self, now: float) -> None:
+        warnings = self._config.warnings
+        found = []
+        if warnings.undervoltage and self.undervoltage_warning(now):
+            found.append(("undervoltage", self._t("undervoltage")))
+        if warnings.retransmits > 0:
+            for link in self.mcu_links:
+                if link.span >= MCU_ALERT_SPAN and link.per_minute >= warnings.retransmits:
+                    found.append(("mcu " + link.object, self._t("retransmits") % (link.name, round(link.per_minute))))
+        keys = {key for key, _ in found}
+        for key, text in found:
+            if key not in self._alert_keys:
+                LOGGER.warning("Warnung: %s", text)
+        for key in sorted(self._alert_keys - keys):
+            LOGGER.info("Warnung vorbei: %s", key)
+        self._alert_keys = keys
+        self.alerts = [text for _, text in found]
+
     def subscription(self, available) -> dict:
         """Aus allen Objekten des Druckers die fuer die Anzeige noetigen."""
         available = list(available)
+        self.mcus = sorted(name for name in available if name == "mcu" or name.startswith("mcu "))
         self.macros = {name[len("gcode_macro "):].upper() for name in available if name.startswith("gcode_macro ")}
         wanted = {name: fields for name, fields in BASE_OBJECTS.items() if name in available}
         for name in available:

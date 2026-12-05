@@ -20,6 +20,8 @@ PING_INTERVAL = 8.0
 RECONNECT_DELAY = 3.0
 #: so lange muss eine Verbindung halten, damit die Pause wieder bei 3 s beginnt
 STABLE_SESSION = 30.0
+#: so oft schaut der Dienst waehrend eines Drucks nach, ob er wieder verbinden darf
+HOLD_CHECK = 3.0
 #: Makros duerfen dauern (Homing, Mesh) - das ist kein Fehler
 ACTION_TIMEOUT = 1800.0
 
@@ -27,9 +29,10 @@ ACTION_TIMEOUT = 1800.0
 class Display:
     """Zeichnet die Bedienoberflaeche auf den Arduino und nimmt Eingaben an."""
 
-    def __init__(self, config: Config, ui: UI, translate) -> None:
+    def __init__(self, config: Config, ui: UI, translate, printer=None) -> None:
         self._config = config
         self._ui = ui
+        self._printer = printer
         self._t = translate
         self.link = LcdLink(config.serial, on_event=self._on_event)
         self._wake = None
@@ -90,9 +93,34 @@ class Display:
                 if self.link.network:
                     # das Warten auf die naechste Verbindung kostet nichts
                     delay = 0.2
+                elif self._printing():
+                    delay = None
             finally:
                 await self._shutdown_session()
+            if delay is None:
+                await self._hold_while_printing()
+                delay = RECONNECT_DELAY
             await asyncio.sleep(delay)
+
+    def _printing(self) -> bool:
+        return self._printer is not None and self._printer.phase.active
+
+    async def _hold_while_printing(self) -> None:
+        """Nach einem USB-Fehler waehrend eines Drucks den Port nicht anfassen.
+
+        Jeder Oeffnungsversuch an einem gestoerten CH340 erzeugt neue USB-Fehler;
+        an einem einfachen Hub koennen die eine Klipper-MCU abreissen und den
+        Druck abbrechen. Weiter geht es nach dem Druck oder sobald sich der
+        Arduino neu angemeldet hat (neuer Geraeteknoten nach dem Abstecken).
+        """
+        LOGGER.warning("Display: neuer Versuch erst nach dem Druck oder nach neuem Anstecken")
+        before = self.link.signature()
+        while self._printing():
+            await asyncio.sleep(HOLD_CHECK)
+            now = self.link.signature()
+            if now is not None and now != before:
+                LOGGER.info("Display wurde neu angesteckt")
+                return
 
     def retry_delay(self, failures: int) -> float:
         """Pause nach ``failures`` Fehlschlaegen in Folge: 3, 6, 12 ... reconnect_max.
@@ -230,7 +258,7 @@ class Service:
         self.translate = Translator(config.display.language)
         self.printer = Printer(config, self.translate)
         self.ui = UI(config, self.printer, self.translate, on_action=self._on_action)
-        self.display = Display(config, self.ui, self.translate)
+        self.display = Display(config, self.ui, self.translate, self.printer)
         self._actions: set = set()
 
     async def run(self) -> None:

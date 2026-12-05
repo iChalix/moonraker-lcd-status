@@ -26,11 +26,30 @@ Release einen datierten Abschnitt.
   MDF-Rückwand des BLV-Cube) oder an ein 2020-/3030-Profil geschraubt, senkrecht
   oder waagerecht. Der Hub wird von oben eingeschoben, die Buchsen zeigen nach
   links oder rechts, das Kabel hält ein Clip.
+* Warnung bei USB-Störungen: Muss Klipper an eine MCU im Mittel der letzten
+  5 Minuten mehr als `[warnings] retransmits` (50) Bytes je Minute wiederholen,
+  zeigt die Statusseite „USB-Störung <MCU> (n/min)“ und die Beleuchtung bleibt an.
+* Warnung bei Unterspannung des Pi („Unterspannung!“), aus dem Kernel (hwmon)
+  und aus Moonraker (`machine.proc_stats`). Abschaltbar mit
+  `[warnings] undervoltage = no`. Die Systemseite zeigt den Spannungszustand.
+* Neue Seite „Verbindungen“ (`mcu` in `[display] pages`): wiederholte Bytes je
+  Minute und Antwortzeit jeder Klipper-MCU.
 
 ### Geändert
 
+* Der serielle Port wird geöffnet, ohne den Arduino neu zu starten (DTR aus,
+  `[serial] avoid_reset`, Standard `yes`). Der Neustart beim Öffnen erzeugte am
+  CH340 oft USB-Fehler (`-71`).
+* Reißt die USB-Verbindung zum Display während eines Drucks ab, versucht es der
+  Dienst erst nach dem Druck oder nach neuem Anstecken wieder. Jeder Versuch an
+  einem gestörten CH340 konnte eine Klipper-MCU am selben Hub stören.
+
 * Das USB-Loch im Gehäuseboden ist nach links verbreitert, damit auch der
   USB-Stecker des D1 durchpasst. Für den Nano ändert sich nichts.
+
+### Behoben
+
+* Systemseite: Statt „Last“ stand „Laden“ da (doppelter Textschlüssel).
 
 ## [1.11.0] - 2026-12-04
 
