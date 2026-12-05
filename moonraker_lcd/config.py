@@ -174,6 +174,10 @@ class MenuConfig:
     bed_mesh: bool = True
     #: Untermenue Luefter: Bauteilluefter und [fan_generic], auch waehrend des Drucks
     fans: bool = True
+    #: Untermenue "Objekt abbrechen" (EXCLUDE_OBJECT) waehrend des Drucks
+    exclude_object: bool = True
+    #: Wo ist vorne am Bett: bei kleinem Y (min, ueblich) oder grossem (max)
+    bed_front: str = "min"
     #: Untermenue Filament: LOAD_FILAMENT/UNLOAD_FILAMENT, wenn es die Makros gibt,
     #: sonst eingebauter Ablauf mit diesen Laengen (mm) und Tempi (mm/min)
     filament: bool = True
@@ -291,7 +295,7 @@ _SECTIONS = {
     "progress": {"source", "eta"},
     "menu": {
         "enabled", "timeout", "emergency_stop", "emergency_stop_confirm", "pause", "cancel", "firmware_restart", "print", "print_files", "homing", "move",
-        "move_speed_x", "move_speed_y", "move_speed_z", "heating", "z_offset", "bed_mesh", "fans", "filament", "filament_temperature",
+        "move_speed_x", "move_speed_y", "move_speed_z", "heating", "z_offset", "bed_mesh", "fans", "exclude_object", "bed_front", "filament", "filament_temperature",
         "filament_load_length", "filament_purge_length", "filament_unload_length", "filament_fast_speed",
         "filament_slow_speed", "temperature_step", "klipper_restart", "reboot", "shutdown",
     },
@@ -411,8 +415,9 @@ def _apply(cfg: Config, parser) -> None:
         for key in ("filament_load_length", "filament_purge_length", "filament_unload_length"):
             setattr(n, key, sec.getfloat(key, getattr(n, key)))
         for key in ("enabled", "emergency_stop", "emergency_stop_confirm", "pause", "cancel", "firmware_restart", "print", "homing", "move", "heating", "z_offset",
-                    "bed_mesh", "fans", "filament", "klipper_restart", "reboot", "shutdown"):
+                    "bed_mesh", "fans", "exclude_object", "filament", "klipper_restart", "reboot", "shutdown"):
             setattr(n, key, sec.getboolean(key, getattr(n, key)))
+        n.bed_front = _choice(sec.get("bed_front", n.bed_front), ("min", "max"), "[menu] bed_front")
 
     preheats = []
     for section in parser.sections():

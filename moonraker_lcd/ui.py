@@ -20,6 +20,12 @@ HOMING = (
     ("home_all", "G28"), ("home_xy", "G28 X Y"), ("home_x", "G28 X"), ("home_y", "G28 Y"),
     ("home_z", "G28 Z"),
 )
+#: Lage eines Objekts in einem 3x3-Raster ueber dem Bett (Zeile 0 = hinten)
+POSITIONS = (
+    ("pos_back_left", "pos_back", "pos_back_right"),
+    ("pos_left", "pos_center", "pos_right"),
+    ("pos_front_left", "pos_front", "pos_front_right"),
+)
 #: Schrittweiten beim Einstellen einer Achsposition (mm)
 MOVE_STEPS = (0.1, 1.0, 10.0)
 #: waehlbares Tempo beim Bewegen (mm/min); der Wert aus der Konfiguration kommt dazu
@@ -36,7 +42,7 @@ MOVE_SPEEDS = (50, 100, 200, 300, 500, 1000, 1500, 2000, 3000, 4000, 5000, 6000,
 class Action:
     """Was der Dienst ausfuehren soll."""
 
-    kind: str  # rpc | gcode | power | print | refresh | release | back | submenu | edit | jog | step | speed | filament | ftemp | fan | zoffset | zstep
+    kind: str  # rpc | gcode | power | print | refresh | release | back | submenu | edit | jog | step | speed | filament | ftemp | fan | zoffset | zstep | object | object_current
     label: str
     method: str = ""
     payload: str = ""
@@ -212,6 +218,13 @@ class UI:
         elif action.kind == "ftemp":
             low, high = self._ftemp_limits()
             self._ftemp_edit = min(max(self._ftemp, low), high)
+        elif action.kind == "object_current":
+            # die Duese wandert weiter: die Rueckfrage nennt das Objekt von jetzt
+            current = next((obj for obj in self._printer.print_objects if obj.current and not obj.excluded), None)
+            if current is None:
+                self.notice(self._t("not_now"), now, 2.0)
+            else:
+                self._question, self._answer = self._object_action(current), False
         elif action.kind == "filament":
             self._execute(Action("gcode", action.label, payload=self._filament_script(action.payload),
                                  when="idle"), now)
@@ -289,6 +302,13 @@ class UI:
             return [action for action in self._heat_actions() if self._allowed(action)]
         if menu_id == "system":
             return [action for action in self._system_actions() if self._allowed(action)]
+        if menu_id == "objects":
+            objects = self._printer.print_objects
+            candidates = [Action(BACK, self._t("back"))]
+            if any(obj.current and not obj.excluded for obj in objects):
+                candidates.append(Action("object_current", self._t("object_current"), when="active"))
+            candidates += [self._object_action(obj) for obj in objects if not obj.excluded]
+            return [action for action in candidates if self._allowed(action)]
         if menu_id == "print":
             candidates = [Action(BACK, self._t("back"))] + [
                 Action("print", _file_label(path), payload=path, confirm=True, when="idle")
@@ -307,6 +327,9 @@ class UI:
             candidates.append(
                 Action("rpc", t("cancel"), "printer.print.cancel", confirm=True, when="active")
             )
+        # das letzte Objekt weglassen hiesse den Druck abbrechen - dafuer gibt es "Abbrechen"
+        if menu.exclude_object and sum(not obj.excluded for obj in self._printer.print_objects) >= 2:
+            candidates.append(Action("submenu", t("objects"), payload="objects", when="active"))
         if menu.firmware_restart:
             candidates.append(
                 Action("rpc", t("firmware_restart"), "printer.firmware_restart", confirm=True, when="fault")
@@ -339,6 +362,19 @@ class UI:
             # Netzwerk-Display: zurueck zur Druckerauswahl des ESP
             candidates.append(Action("release", t("switch_printer"), when="display"))
         return [action for action in candidates if self._allowed(action)]
+
+    @staticmethod
+    def _object_action(obj) -> Action:
+        return Action("object", obj.label, payload=obj.name, confirm=True, when="active")
+
+    def _print_object(self, name: str):
+        return next((obj for obj in self._printer.print_objects if obj.name == name), None)
+
+    def _position(self, obj) -> str:
+        if obj is None or obj.center is None:
+            return ""
+        col, row = self._printer.bed_cell(obj.center, 3, 3)
+        return self._t(POSITIONS[row][col])
 
     def _system_actions(self) -> list:
         """Neustarts und Herunterfahren nie waehrend eines Drucks ("host")."""
@@ -437,6 +473,12 @@ class UI:
         if not self._allowed(action):
             self.notice(self._t("not_now"), now)
             return
+        if action.kind == "object":
+            obj = self._print_object(action.payload)
+            if obj is None or obj.excluded:
+                self.notice(self._t("not_now"), now)
+                return
+            action = Action("gcode", action.label, payload="EXCLUDE_OBJECT NAME=%s" % obj.name, when="active")
         self._on_action(action)
 
     def _heater(self, name: str):
@@ -690,6 +732,11 @@ class UI:
     def _render_question(self, ctx) -> list:
         yes, no = self._t("yes"), self._t("no")
         choice = ("  %s  >%s" if self._answer else " >%s   %s") % (no, yes)
+        if self._question.kind == "object":
+            text = self._t("object_question") % self._question.label
+            if self.rows >= 4 and self.cols >= 16:
+                return self._render_object_question(ctx, screen.ticker(text, self.cols, ctx.now))
+            return ctx.finish([screen.ticker(text, self.cols, ctx.now), choice])
         label = screen.ticker(self._question.label, self.cols, ctx.now)
         if self.rows < 4:
             lines = [label]
@@ -699,6 +746,30 @@ class UI:
         else:
             lines = [label, self._t("sure"), ""]
         return ctx.finish(lines + [choice])
+
+    def _render_object_question(self, ctx, title: str) -> list:
+        """Rueckfrage mit Skizze des Betts: Block = dieses Objekt, Punkt = die
+        anderen, x = schon abgebrochen."""
+        width, height = self.cols - 10, self.rows - 1
+        grid = [[" "] * width for _ in range(height)]
+        chosen = None
+        for obj in self._printer.print_objects:
+            if obj.center is None:
+                continue
+            col, row = self._printer.bed_cell(obj.center, width, height)
+            if obj.name == self._question.payload:
+                chosen = (col, row)
+            elif grid[row][col] != ".":
+                grid[row][col] = "x" if obj.excluded else "."
+        if chosen is not None:
+            grid[chosen[1]][chosen[0]] = screen.BAR[4]
+        no, yes = self._t("no"), self._t("yes")
+        answers = [(">" if not self._answer else " ") + no, (">" if self._answer else " ") + yes]
+        lines = [title]
+        for index, cells in enumerate(grid):
+            right = answers[index] if index < len(answers) else ""
+            lines.append("|%s| %s" % ("".join(cells), screen.fit(right, self.cols - width - 3)))
+        return ctx.finish(lines)
 
     def _degrees(self, value: float) -> str:
         return "%d°" % round(value) if value > 0 else self._t("off")
@@ -785,6 +856,13 @@ class UI:
             return "%s: %s mm" % (action.label, _number(Z_STEPS[self._z_step]))
         if action.kind == "submenu":
             return action.label + " >"
+        if action.kind == "object":
+            obj = self._print_object(action.payload)
+            mark = "*" if obj is not None and obj.current else " "
+            return _object_line(action.label, self._position(obj) + mark, self.cols - 1)
+        if action.kind == "object_current":
+            obj = next((o for o in self._printer.print_objects if o.current and not o.excluded), None)
+            return "%s: %s" % (action.label, obj.label if obj else "-")
         return action.label
 
     def _render_menu(self, ctx) -> list:
@@ -801,6 +879,19 @@ class UI:
                 screen.ticker(text, width, ctx.now) if index == self._cursor else screen.fit(text, width)
             ))
         return ctx.finish(lines)
+
+
+def _object_line(label: str, right: str, width: int) -> str:
+    """Name links, Lage rechts. Wird es eng, kuerzt der Name, behaelt aber seine
+    Nummer ("Teil 2"); ganz eng faellt die Lage weg."""
+    room = width - len(right) - 1
+    if len(label) > room:
+        stem, _, number = label.rpartition(" ")
+        suffix = " " + number if stem and number.isdigit() else ""
+        if room - len(suffix) < 3:
+            return screen.spread(label, right[-1:], width)
+        label = (stem if suffix else label)[: room - len(suffix)] + suffix
+    return screen.spread(label, right, width)
 
 
 def _file_label(path: str) -> str:

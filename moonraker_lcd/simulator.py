@@ -63,6 +63,25 @@ def base_objects() -> dict:
     }
 
 
+#: Objekte des Scheindrucks fuer "Objekt abbrechen": (Name, Mittelpunkt)
+PRINT_OBJECTS = (
+    ("BENCHY.STL_ID_0_COPY_0", (70.0, 230.0)),
+    ("BENCHY.STL_ID_0_COPY_1", (230.0, 230.0)),
+    ("BENCHY.STL_ID_0_COPY_2", (150.0, 150.0)),
+    ("HALTER.STL_ID_1_COPY_0", (220.0, 60.0)),
+)
+
+
+def exclude_object(progress: float, excluded=()) -> dict:
+    """``exclude_object`` waehrend des Drucks; die Duese wandert reihum."""
+    remaining = [name for name, _ in PRINT_OBJECTS if name not in excluded]
+    current = remaining[int(progress * 1000) % len(remaining)] if remaining else None
+    return {"exclude_object": {
+        "objects": [{"name": name, "center": list(center)} for name, center in PRINT_OBJECTS],
+        "excluded_objects": list(excluded), "current_object": current,
+    }}
+
+
 def printing(progress: float, filename: str = FILENAME) -> dict:
     """Objekte eines laufenden Drucks bei ``progress`` (0..1)."""
     layer = max(1, int(progress * 200))
@@ -90,6 +109,7 @@ class SimulatedClient:
         self.phase = "idle"
         self.progress = 0.0
         self.filename = FILENAME
+        self.excluded: list = []
 
     def prepare(self) -> None:
         self.printer.hostname = "simulator"
@@ -121,6 +141,7 @@ class SimulatedClient:
             if self.phase == "printing":
                 self.progress += 0.004
                 self.printer.update_objects(printing(min(self.progress, 1.0), self.filename))
+                self.printer.update_objects(exclude_object(self.progress, self.excluded))
                 if self.progress >= 1.0:
                     self.phase = "complete"
                     self.printer.update_objects({"print_stats": {"state": "complete"}})
@@ -178,6 +199,9 @@ class SimulatedClient:
                 position = list(toolhead.get("position", [0.0] * 4))
                 position["XYZ".index(words[1][0])] += float(words[1][1:])
                 toolhead["position"] = position
+            elif words[:1] == ["EXCLUDE_OBJECT"] and len(words) > 1 and words[1].startswith("NAME="):
+                self.excluded.append(words[1][len("NAME="):])
+                self.printer.update_objects(exclude_object(self.progress, self.excluded))
             elif line == "M84":
                 toolhead["homed_axes"] = ""
             elif found:
@@ -196,6 +220,7 @@ class SimulatedClient:
             self.phase = "printing"
         elif method == "printer.print.start":
             self.phase, self.progress, self.filename = "printing", 0.0, params["filename"]
+            self.excluded = []
             self.printer.set_metadata(self.filename, METADATA)
             self.printer.update_objects(printing(0.0, self.filename))
         elif method == "printer.emergency_stop":

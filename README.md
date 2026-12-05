@@ -510,6 +510,30 @@ Im Menü stehen außerdem:
   sofort an (`M112`). Danach steht „Firmware-Neustart“ im Menü. Rückfrage
   abschaltbar mit `[menu] emergency_stop_confirm = no`, der Punkt ganz mit
   `emergency_stop = no`.
+* **Objekt abbrechen ›** – während des Drucks einzelne Objekte weglassen
+  (`EXCLUDE_OBJECT`), der Rest druckt weiter. Jedes Objekt steht mit seiner
+  Lage auf dem Bett in der Liste, `*` markiert das, über dem die Düse gerade
+  ist. „Aktuell: Teil 2“ wählt genau dieses Objekt: warten, bis der Kopf über
+  dem missratenen Teil steht, dann drücken. Die Rückfrage zeigt eine kleine
+  Skizze des Betts (Block = dieses Objekt, Punkt = die anderen, x = schon
+  abgebrochen), „Nein“ ist vorgewählt:
+
+  ```
+  +--------------------+   +--------------------+
+  | Aktuell: Teil 2    |   |Teil 1 abbrechen?   |
+  |>Teil 1   hinten li |   ||  █       | >Nein  |
+  | Teil 2       Mitte*|   ||     .    |  Ja    |
+  | Halter    vorne re |   ||x       . |        |
+  +--------------------+   +--------------------+
+  ```
+
+  Die Namen kommen aus dem Slicer, ohne Endung und Zusätze wie `_id_0_copy_1`;
+  gleiche werden durchnummeriert. Erscheint nur, wenn mindestens zwei Objekte
+  übrig sind. Voraussetzung: `[exclude_object]` in der `printer.cfg` und im
+  Slicer „Objekte beschriften“ (PrusaSlicer/OrcaSlicer: *Label objects* auf
+  *Firmware-specific*). Alternativ beschriftet Moonraker die Dateien beim
+  Hochladen mit `enable_object_processing: True` unter `[file_manager]`.
+  Liegt vorne am Bett das große Y, `[menu] bed_front = max`.
 * **Drucken ›** – die neuesten G-Code-Dateien aus Moonraker, die neueste oben
   (höchstens `[menu] print_files`, Standard 20; Dateien in Ordnern mit
   Ordnernamen). Auswählen, Rückfrage „Druck starten?“ mit Ja bestätigen.

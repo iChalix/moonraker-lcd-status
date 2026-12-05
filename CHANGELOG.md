@@ -13,6 +13,17 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* Menü „Objekt abbrechen“: während des Drucks einzelne Objekte weglassen
+  (`EXCLUDE_OBJECT`). Die Liste zeigt jedes Objekt mit seiner Lage auf dem Bett
+  und markiert das gerade gedruckte; „Aktuell“ wählt das Objekt unter der Düse.
+  Die Rückfrage zeigt eine Skizze des Betts. Braucht `[exclude_object]` in
+  Klipper und beschriftete Objekte im G-Code. Abschaltbar mit
+  `[menu] exclude_object = no`, `[menu] bed_front = max` für Drucker, bei denen
+  vorne das große Y liegt.
+* Der Simulator druckt vier Objekte, die man abbrechen kann.
+
 ## [1.12.0] - 2026-12-05
 
 ### Neu

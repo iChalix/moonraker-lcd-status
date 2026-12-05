@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 import logging
+import re
 import time
 from dataclasses import dataclass
 
@@ -26,6 +27,8 @@ BASE_OBJECTS = {
     "bed_mesh": ["profile_name", "profiles"],
     "z_tilt": ["applied"],
     "quad_gantry_level": ["applied"],
+    # Objekte des laufenden Drucks (nur mit [exclude_object] in Klipper)
+    "exclude_object": ["objects", "excluded_objects", "current_object"],
     # nur fuer max_temp der Heizer (Grenze beim Einstellen im Menue)
     "configfile": ["settings"],
 }
@@ -39,6 +42,8 @@ MCU_MIN_SPAN = 30.0
 MCU_ALERT_SPAN = 120.0
 #: so lange bleibt die Unterspannungswarnung nach dem letzten Auftreten stehen
 UNDERVOLTAGE_HOLD = 300.0
+#: Anhaengsel der Slicer an Objektnamen: "TEIL.STL_ID_0_COPY_1" -> "TEIL"
+_OBJECT_SUFFIX = re.compile(r"(\.(stl|3mf|obj|step|stp|amf))?(_id_\d+)?(_copy_\d+)?$", re.IGNORECASE)
 
 
 class Phase(enum.Enum):
@@ -97,6 +102,53 @@ class McuLink:
     srtt: object
     #: Laenge des Zeitfensters in Sekunden
     span: float
+
+
+@dataclass(frozen=True)
+class PrintObject:
+    """Ein Objekt des laufenden Drucks aus Klippers ``exclude_object``."""
+
+    #: Name in Klipper (fuer EXCLUDE_OBJECT)
+    name: str
+    #: kurzer Name fuer die Anzeige, bei gleichen Namen durchnummeriert
+    label: str
+    #: Mittelpunkt (x, y) in mm oder ``None``
+    center: object
+    excluded: bool
+    current: bool
+
+
+def _object_center(item: dict):
+    center = item.get("center")
+    try:
+        return float(center[0]), float(center[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        pass
+    try:
+        points = [(float(x), float(y)) for x, y in item.get("polygon") or []]
+    except (TypeError, ValueError):
+        return None
+    if not points:
+        return None
+    return sum(x for x, _ in points) / len(points), sum(y for _, y in points) / len(points)
+
+
+def object_labels(names) -> list:
+    """Kurze Namen: Endung und Slicer-Zusatz weg, gleiche durchnummeriert."""
+    bases = []
+    for name in names:
+        base = _OBJECT_SUFFIX.sub("", name).replace("_", " ").strip().lower() or name.lower()
+        bases.append(base[:1].upper() + base[1:])
+    counts, seen, labels = {}, {}, []
+    for base in bases:
+        counts[base] = counts.get(base, 0) + 1
+    for base in bases:
+        if counts[base] > 1:
+            seen[base] = seen.get(base, 0) + 1
+            labels.append("%s %d" % (base, seen[base]))
+        else:
+            labels.append(base)
+    return labels
 
 
 def is_extruder(name: str) -> bool:
@@ -530,6 +582,45 @@ class Printer:
 
     def axis_limits(self, axis: str) -> tuple:
         return self._axis_value("axis_minimum", axis, 0.0), self._axis_value("axis_maximum", axis, 0.0)
+
+    @property
+    def print_objects(self) -> list:
+        """Objekte des laufenden Drucks; leer ohne [exclude_object] oder Beschriftung im Slicer."""
+        data = self.objects.get("exclude_object") or {}
+        excluded = {str(name).upper() for name in data.get("excluded_objects") or []}
+        current = str(data.get("current_object") or "").upper()
+        entries = []
+        for item in data.get("objects") or []:
+            name = str(item.get("name") or "") if isinstance(item, dict) else ""
+            # landet in einem G-Code-Befehl: nichts, was ihn aufbrechen koennte
+            if name and not any(char.isspace() or char in "=;" for char in name):
+                entries.append((name, _object_center(item)))
+        labels = object_labels([name for name, _ in entries])
+        return [
+            PrintObject(name, label, center, name.upper() in excluded, name.upper() == current)
+            for (name, center), label in zip(entries, labels)
+        ]
+
+    def bed_area(self) -> tuple:
+        """(x_min, x_max, y_min, y_max) des Betts; ohne Achsgrenzen aus den Objekten."""
+        x_min, x_max = self.axis_limits("x")
+        y_min, y_max = self.axis_limits("y")
+        if x_max > x_min and y_max > y_min:
+            return x_min, x_max, y_min, y_max
+        centers = [obj.center for obj in self.print_objects if obj.center] or [(0.0, 0.0)]
+        xs, ys = [x for x, _ in centers], [y for _, y in centers]
+        return min(xs) - 10, max(xs) + 10, min(ys) - 10, max(ys) + 10
+
+    def bed_cell(self, point, cols: int, rows: int) -> tuple:
+        """Feld (Spalte, Zeile) eines Punkts in einem Raster ueber dem Bett, Zeile 0 = hinten."""
+        x_min, x_max, y_min, y_max = self.bed_area()
+        fx = (point[0] - x_min) / (x_max - x_min)
+        fy = (point[1] - y_min) / (y_max - y_min)
+        col = min(max(int(fx * cols), 0), cols - 1)
+        row = min(max(int(fy * rows), 0), rows - 1)
+        if self._config.menu.bed_front == "min":
+            row = rows - 1 - row
+        return col, row
 
     @property
     def has_bed_mesh(self) -> bool:
