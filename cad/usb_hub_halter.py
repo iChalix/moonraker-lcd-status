@@ -1,0 +1,375 @@
+# Halter fuer den USB-Hub Acer ODK350 (4 x USB-A, festes Kabel). Drei Lochbilder,
+# alle versenkt, damit die Koepfe unter dem Hub nicht vorstehen:
+#   - Platte (z. B. MDF-Rueckwand des BLV-Cube): zwei Senkkopf-Holzschrauben
+#     3,5 x 10 mm auf der Mittellinie
+#   - Profil 2020 oder 3030 senkrecht: zwei M5-Linsenkopfschrauben (ISO 7380) in
+#     Senkbohrungen auf der Mittellinie, 30 mm Abstand, in Hammermuttern
+#   - Profil waagerecht: zwei M5-Linsenkopfschrauben nebeneinander in der Mitte
+#   Laenge M5: 6 mm bei 2020 (Nut 6,1 mm tief), 8 mm bei 3030.
+#
+#   - Der Hub liegt flach auf der Grundplatte, das Kabel zeigt nach unten, der
+#     Stromanschluss nach oben. Die Buchsen zeigen wahlweise nach links (Logo vorn)
+#     oder nach rechts (Hub umgedreht, Logo zur Wand): Der Halter ist symmetrisch.
+#   - Er wird von oben zwischen die Schienen geschoben und steht unten auf einem
+#     Anschlag. Die Lippen der Schienen halten ihn an der Platte. Zum Herausnehmen
+#     einfach nach oben ziehen, kein Werkzeug.
+#   - Die Schienen sind auf beiden Seiten dort unterbrochen, wo die Stecker sitzen;
+#     ein Fenster laesst die LED sehen.
+#   - Das Kabel laeuft durch einen Schlitz im Anschlag und wird darunter in einen
+#     Clip gedrueckt (Zugentlastung).
+#   - Alle Schrauben sitzen unter dem Hub. Erst den Halter anschrauben, dann den Hub
+#     einschieben.
+#
+# Ausfuehren in FreeCAD (Python-Konsole):
+#   p = "/pfad/zu/cad/usb_hub_halter.py"; exec(open(p).read(), {"__file__": p, "__name__": "__main__"})
+# oder ohne Oberflaeche:
+#   /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd cad/usb_hub_halter.py
+#
+# Koordinaten (mm): x nach rechts, y von der Wand weg, z nach oben.
+# y = 0 ist die Vorderseite der Grundplatte (dort liegt der Hub auf), x = 0 die
+# linke Kante der Tasche, z = 0 die Unterkante des Hubs (Anschlag).
+# Gedruckt wird mit der Wandseite auf dem Druckbett, ohne Stuetzen.
+
+import math
+import os
+
+import FreeCAD as App
+import Part
+from FreeCAD import Vector as V
+
+# ------------------------------------------------------------------ Hub (gemessen)
+HUB_L, HUB_W, HUB_T = 106.0, 31.0, 10.0   # Laenge, Breite, Dicke
+PORT_FIRST = 14.63    # Stromanschluss-Ende bis zur ersten Buchse (gemessen)
+PORT_LAST = 22.09     # Kabelende bis zur letzten Buchse (gemessen)
+PORT_W, PORT_H = 12.5, 5.0                # Buchsenoeffnung
+PLUG_W, PLUG_T, PLUG_L = 16.0, 8.0, 35.0  # Umspritzung eines USB-A-Steckers
+LED_Z = 9.8           # LED auf der Buchsenseite, ab Kabelende (gemessen)
+LED_TOP = 4.0         # LED unter der Logo-Seite (gemessen); Buchsen links: Logo vorn
+CABLE_D = 4.4         # USB-Kabel (gemessen)
+BOOT_D, BOOT_L = 6.5, 4.0                 # Knickschutz am Hub
+POWER = (11.0, 6.0, 14.0)                 # Stromstecker oben: Breite, Dicke, Laenge
+
+# ------------------------------------------------------------------ Halter
+FIT = 0.3             # Spiel seitlich und vor dem Hub
+PLATE = 4.5           # Grundplatte, traegt die Linsenkoepfe (Holzschraube 10 mm -> 5,8 mm im MDF)
+RAIL = 2.4            # Schienenwand
+LIP = 2.5             # Lippe greift so weit ueber die Vorderseite des Hubs
+LIP_T = 1.2           # Lippe, Dicke ueber der Schraege
+RAIL_GAP = 1.5        # Abstand der Schienenstuecke zu den Steckern
+LED_WIN = 3.0         # Fenster fuer die LED: Langloch ueber beide Lagen der LED
+STOP = 3.0            # Anschlag unter dem Hub
+SLOT = 7.5            # Schlitz fuer den Knickschutz im Anschlag
+CLIP_Z = -14.0        # Mitte des Kabelclips
+CLIP_LEN = 6.0
+CLIP_WALL = 1.8
+CLIP_OPEN = CABLE_D - 0.6   # Oeffnung des Clips (Kabel wird eingedrueckt)
+SINK = 0.3            # Senkkoepfe so weit unter der Oberflaeche
+WOOD_D = 3.5          # Holzschraube (MESSEN)
+WOOD_HOLE = 4.0
+WOOD_HEAD = 7.0       # Senkkopf 90 Grad
+WOOD_Z = (25.0, 85.0)
+BOLT_HOLE = 5.5       # M5 (wie die Halter in lcd_gehaeuse.py, Hammermutter M5)
+BOLT_HEAD = 10.2      # Senkbohrung fuer Linsenkopf ISO 7380 (Kopf 9,5 mm)
+BOLT_HEAD_H = 2.75    # Kopfhoehe
+BOLT_V_Z = (40.0, 70.0)   # senkrechtes Profil: Mittellinie
+BOLT_H_Z = 55.0           # waagerechtes Profil: zwei Loecher nebeneinander
+BOLT_H_DX = 18.0
+PROFILE_SLOT_DEPTH = {"2020": 6.1, "3030": 9.0}
+MDF = 10.0
+
+EXPORT_DIR = (os.path.join(os.path.dirname(os.path.abspath(__file__)), "usb_hub")
+              if "__file__" in globals() else None)
+
+# ------------------------------------------------------------------ abgeleitet
+W = HUB_W + 2 * FIT                     # Tasche
+CX = W / 2                              # Mitte, Kabel und Schrauben
+CY = HUB_T / 2                          # Kabel mitten in der Dicke
+T = HUB_T + FIT                         # Unterkante der Lippen
+TOP_Y = T + LIP + LIP_T
+CLIP_R = CABLE_D / 2 + 0.1
+CLIP_MARGIN = 1.5     # Zunge unter dem Clip: Rand um den Ring
+CORNER = 3.0          # Radius der Aussenecken (Umriss, senkrecht zur Wand)
+POCKET = 2.0          # Taschen in der Vorderseite der Grundplatte (Material sparen)
+POCKET_RIM = 3.0      # Rand um die Taschen; der Hub liegt auf Rand, Rippen und Augen
+BOSS = 1.5            # Auge um jede Senkung
+RIB = 3.0             # Rippe auf der Mittellinie und quer durch das waagerechte Lochpaar
+Z_BOT = CLIP_Z - CLIP_LEN / 2 - CLIP_MARGIN
+PORT_PITCH = (HUB_L - PORT_FIRST - PORT_LAST - PORT_W) / 3
+_PLUG_C = [HUB_L - (PORT_FIRST + i * PORT_PITCH) - PORT_W / 2 for i in range(4)]
+RAIL_LOW = min(_PLUG_C) - PLUG_W / 2 - RAIL_GAP          # Schienen unten (Kabelende), mit LED-Fenster
+RAIL_TOP = HUB_L - max(_PLUG_C) - PLUG_W / 2 - RAIL_GAP  # Schienen oben (Stromende)
+assert LED_Z + LED_WIN / 2 + 1.0 < RAIL_LOW
+
+
+def box(x0, x1, y0, y1, z0, z1):
+    return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
+
+
+def cyl(r, p, d, h):
+    return Part.makeCylinder(r, h, p, d)
+
+
+def prism(pts, z0, z1):
+    """Vieleck in der xy-Ebene, von z0 bis z1."""
+    f = Part.Face(Part.makePolygon([V(x, y, z0) for x, y in pts] + [V(pts[0][0], pts[0][1], z0)]))
+    return f.extrude(V(0, 0, z1 - z0))
+
+
+def fuse(shapes):
+    result = shapes[0]
+    for s in shapes[1:]:
+        result = result.fuse(s)
+    return result.removeSplitter()
+
+
+def rail(side, z0, z1):
+    """Schienenwand mit Lippe; side -1 links, +1 rechts. Unter der Lippe 45 Grad."""
+    if side > 0:
+        xw, xo, xi = W, W + RAIL, W - LIP
+    else:
+        xw, xo, xi = 0.0, -RAIL, LIP
+    wall = box(min(xw, xo), max(xw, xo), 0, T, z0, z1)
+    lip = prism([(xo, T), (xw, T), (xi, T + LIP), (xi, TOP_Y), (xo, TOP_Y)], z0, z1)
+    return wall.fuse(lip)
+
+
+def port_z(i):
+    """Buchse i (0 = am Stromende): z-Bereich der Oeffnung."""
+    d0 = PORT_FIRST + i * PORT_PITCH
+    return HUB_L - d0 - PORT_W, HUB_L - d0
+
+
+def make_holder():
+    parts = [box(-RAIL, W + RAIL, -PLATE, 0, -STOP, HUB_L), clip_tongue(),
+             rail(1, 0, RAIL_LOW), rail(1, HUB_L - RAIL_TOP, HUB_L),
+             rail(-1, 0, RAIL_LOW), rail(-1, HUB_L - RAIL_TOP, HUB_L),
+             box(-RAIL, W + RAIL, 0, T, -STOP, 0)]
+    # Kabelclip: Sockel und Ring, vorne offen
+    z0 = CLIP_Z - CLIP_LEN / 2
+    ro = CLIP_R + CLIP_WALL
+    parts.append(box(CX - ro, CX + ro, 0, CY, z0, z0 + CLIP_LEN))
+    parts.append(cyl(ro, V(CX, CY, z0), V(0, 0, 1), CLIP_LEN))
+    h = fuse(parts)
+    h = h.cut(cyl(CLIP_R, V(CX, CY, z0 - 1), V(0, 0, 1), CLIP_LEN + 2))
+    h = h.cut(box(CX - CLIP_OPEN / 2, CX + CLIP_OPEN / 2, CY, CY + ro + 1, z0 - 1, z0 + CLIP_LEN + 1))
+    h = h.cut(plate_pockets())
+    # LED-Fenster in beiden Schienen
+    ys = sorted((HUB_T - LED_TOP, LED_TOP))
+    for y in ys:
+        h = h.cut(cyl(LED_WIN / 2, V(-RAIL - 1, y, LED_Z), V(1, 0, 0), W + 2 * RAIL + 2))
+    h = h.cut(box(-RAIL - 1, W + RAIL + 1, ys[0], ys[1], LED_Z - LED_WIN / 2, LED_Z + LED_WIN / 2))
+    # Schlitz im Anschlag, nach vorne offen (Kabel wird von vorn eingelegt)
+    h = h.cut(box(CX - SLOT / 2, CX + SLOT / 2, 0, T + 1, -STOP - 1, 0.5))
+    # Senkbohrungen, Kopf 0,3 mm versenkt
+    for x, z, hole, head in screw_holes():
+        h = h.cut(cyl(hole / 2, V(x, -PLATE - 1, z), V(0, 1, 0), PLATE + 2))
+        if head == BOLT_HEAD:       # Linsenkopf: flache Senkbohrung
+            d = SINK + BOLT_HEAD_H
+            h = h.cut(cyl(head / 2, V(x, -d, z), V(0, 1, 0), d + 1.0))
+            continue
+        sink = (head - hole) / 2    # Senkkopf 90 Grad
+        h = h.cut(Part.makeCone(hole / 2, head / 2, sink, V(x, -SINK - sink, z), V(0, 1, 0)))
+        h = h.cut(cyl(head / 2, V(x, -SINK, z), V(0, 1, 0), 1.0))
+    return h.common(outline_mask()).removeSplitter()
+
+
+def plate_pockets():
+    """Taschen vorne in der Grundplatte; Rand, Rippen und Augen bleiben voll stark."""
+    r = POCKET_RIM
+    p = box(r, W - r, -POCKET, 0.5, r, HUB_L - r)
+    p = p.cut(box(CX - RIB / 2, CX + RIB / 2, -POCKET - 1, 1, 0, HUB_L))
+    p = p.cut(box(0, W, -POCKET - 1, 1, BOLT_H_Z - RIB / 2, BOLT_H_Z + RIB / 2))
+    for x, z, _, head in screw_holes():
+        p = p.cut(cyl(head / 2 + BOSS, V(x, -POCKET - 1, z), V(0, 1, 0), POCKET + 2))
+    return p
+
+
+def tongue_pts():
+    """Grundplatte unter dem Anschlag: schmale Zunge fuer den Clip, 45 Grad angesetzt."""
+    tw = CLIP_R + CLIP_WALL + CLIP_MARGIN
+    xl, xr = CX - tw, CX + tw
+    zc = -STOP - (W + RAIL - xr)
+    return [(xl, Z_BOT), (xr, Z_BOT), (xr, zc), (W + RAIL, -STOP), (-RAIL, -STOP), (xl, zc)]
+
+
+def xz_prism(pts, y0, y1):
+    f = Part.Face(Part.makePolygon([V(x, y0, z) for x, z in pts] + [V(pts[0][0], y0, pts[0][1])]))
+    return f.extrude(V(0, y1 - y0, 0))
+
+
+def clip_tongue():
+    return xz_prism(tongue_pts(), -PLATE, 0)
+
+
+def outline_mask():
+    """Umriss des ganzen Halters (konvex), Ecken mit CORNER gerundet."""
+    t = tongue_pts()
+    pts = [t[0], t[1], t[2], (W + RAIL, -STOP), (W + RAIL, HUB_L), (-RAIL, HUB_L), (-RAIL, -STOP), t[5]]
+    m = xz_prism(pts, -PLATE - 1, TOP_Y + 1)
+
+    def at(corners):
+        out = []
+        for e in m.Edges:
+            a, b = e.Vertexes[0].Point, e.Vertexes[1].Point
+            if abs(a.y - b.y) > 1 and any(abs(a.x - x) < 1e-6 and abs(a.z - z) < 1e-6 for x, z in corners):
+                out.append(e)
+        return out
+    # Zunge unten: kurze Kante bis zur Schraege, deshalb kleinerer Radius
+    small = min(CORNER, (t[2][1] - t[1][1]) - 1.3)
+    m = m.makeFillet(small, at(t[:2]))
+    return m.makeFillet(CORNER, at(pts[2:]))
+
+
+def screw_holes():
+    """(x, z, Loch, Kopf) fuer alle Senkbohrungen."""
+    out = [(CX, z, WOOD_HOLE, WOOD_HEAD) for z in WOOD_Z]
+    out += [(CX, z, BOLT_HOLE, BOLT_HEAD) for z in BOLT_V_Z]
+    out += [(CX + s * BOLT_H_DX / 2, BOLT_H_Z, BOLT_HOLE, BOLT_HEAD) for s in (-1, 1)]
+    return out
+
+
+def hole_gaps():
+    """Kleinster Abstand zwischen zwei Senkungen und zum Taschenrand."""
+    hs = screw_holes()
+    pair = min(math.hypot(a[0] - b[0], a[1] - b[1]) - (a[3] + b[3]) / 2
+               for i, a in enumerate(hs) for b in hs[i + 1:])
+    edge = min(min(x - hd / 2, W - x - hd / 2) for x, _, _, hd in hs)
+    return round(pair, 1), round(edge, 1)
+
+
+def bolt_depth(length):
+    """So tief ragt eine M5-Linsenkopfschraube hinter der Platte ins Profil."""
+    return round(length - (PLATE - SINK - BOLT_HEAD_H), 1)
+
+
+def dummies(side=-1):
+    """Hub mit Steckern; side -1: Buchsen links, +1: rechts (gespiegelt)."""
+    d = {}
+    hub = box(FIT, FIT + HUB_W, 0, HUB_T, 0, HUB_L)
+    for i in range(4):
+        za, zb = port_z(i)
+        hub = hub.cut(box(FIT - 1, FIT + 8, CY - PORT_H / 2, CY + PORT_H / 2, za, zb))
+    d["Hub"] = hub
+    d["Stecker"] = fuse([box(FIT - PLUG_L, FIT, CY - PLUG_T / 2, CY + PLUG_T / 2,
+                             sum(port_z(i)) / 2 - PLUG_W / 2, sum(port_z(i)) / 2 + PLUG_W / 2) for i in range(4)])
+    yl = HUB_T - LED_TOP if side < 0 else LED_TOP     # rechts: Hub umgedreht, Logo zur Wand
+    d["LED"] = cyl(0.5, V(FIT - RAIL - 1.0, yl, LED_Z), V(1, 0, 0), RAIL + 1.0)   # Sichtlinie durch die Schiene
+    d["Knickschutz"] = cyl(BOOT_D / 2, V(CX, CY, -BOOT_L), V(0, 0, 1), BOOT_L)
+    d["Kabel"] = cyl(CABLE_D / 2, V(CX, CY, -45), V(0, 0, 1), 45 - BOOT_L)
+    pw, pt, pl = POWER
+    d["Stromstecker"] = box(CX - pw / 2, CX + pw / 2, CY - pt / 2, CY + pt / 2, HUB_L, HUB_L + pl)
+    if side > 0:
+        d = {n: s.mirror(V(CX, 0, 0), V(1, 0, 0)) for n, s in d.items()}
+    d["Rueckwand"] = box(-30, W + 30, -PLATE - MDF, -PLATE, Z_BOT - 30, HUB_L + 30)
+    return d
+
+
+COLORS = {"USB_Hub_Halter": (0.85, 0.45, 0.10), "Hub": (0.10, 0.10, 0.10), "Stecker": (0.20, 0.20, 0.22),
+          "LED": (0.20, 0.40, 0.90), "Knickschutz": (0.10, 0.10, 0.10), "Kabel": (0.10, 0.10, 0.10),
+          "Stromstecker": (0.15, 0.15, 0.15), "Rueckwand": (0.75, 0.60, 0.40)}
+SKIP = [{"Hub", "LED"}, {"Hub", "Stecker"}, {"Hub", "Knickschutz"}, {"Knickschutz", "Kabel"},
+        {"Hub", "Stromstecker"}]
+
+
+def collisions(items):
+    found = []
+    items = list(items.items())
+    for i, (na, a) in enumerate(items):
+        for nb, b in items[i + 1:]:
+            if {na, nb} in SKIP or not a.BoundBox.intersect(b.BoundBox):
+                continue
+            v = a.common(b).Volume
+            if v > 0.05:
+                found.append((na, nb, round(v, 2)))
+    return found
+
+
+def insert_sweep(holder, hub, boot, steps=60, step=2.0):
+    """Hub samt Knickschutz nach oben herausziehen: groesste Ueberschneidung."""
+    worst = 0.0
+    for i in range(1, steps + 1):
+        for m in (hub, boot):
+            mm = m.copy()
+            mm.translate(V(0, 0, i * step))
+            if mm.BoundBox.intersect(holder.BoundBox):
+                worst = max(worst, mm.common(holder).Volume)
+    return round(worst, 2)
+
+
+def print_oriented(shape):
+    s = shape.copy()
+    s.rotate(V(0, 0, 0), V(1, 0, 0), 90)       # Wandseite auf das Druckbett
+    bb = s.optimalBoundingBox()
+    s.translate(V(-bb.XMin, -bb.YMin, -bb.ZMin))
+    return s
+
+
+def overhangs(shape, limit=0.72, min_area=1.0):
+    out = []
+    for f in shape.Faces:
+        if f.Surface.TypeId != "Part::GeomPlane" or f.Area < min_area:
+            continue
+        u0, u1, v0, v1 = f.ParameterRange
+        n = f.normalAt((u0 + u1) / 2, (v0 + v1) / 2)
+        if n.z < -limit and f.BoundBox.ZMin > 0.3:
+            bb = f.BoundBox
+            out.append((round(f.Area, 1), round(bb.XLength, 1), round(bb.YLength, 1), round(bb.ZMin, 1)))
+    return sorted(out, reverse=True)
+
+
+def build(export=True):
+    name = "usb_hub_halter"
+    if name in App.listDocuments():
+        App.closeDocument(name)
+    doc = App.newDocument(name)
+    holder = make_holder()
+    dm = dummies()
+    objs = {}
+    for n, s in [("USB_Hub_Halter", holder)] + list(dm.items()):
+        o = doc.addObject("Part::Feature", n)
+        o.Shape = s
+        if App.GuiUp:
+            o.ViewObject.ShapeColor = COLORS.get(n, (0.10, 0.10, 0.10))
+            if n == "Rueckwand":
+                o.ViewObject.Transparency = 70
+        objs[n] = o
+    doc.recompute()
+    allb = {"USB_Hub_Halter": holder}
+    allb.update(dm)
+    p = print_oriented(holder)
+    pb = p.optimalBoundingBox()
+    report = {
+        "kollisionen": collisions(allb),
+        "kollisionen_rechts": collisions(dict({"USB_Hub_Halter": holder}, **dummies(1))),
+        "schienen_unten_oben": (round(RAIL_LOW, 1), round(RAIL_TOP, 1)),
+        "buchsen_abstand": round(PORT_PITCH, 2),
+        "einschieben": insert_sweep(holder, dm["Hub"], dm["Knickschutz"]),
+        "ueberhaenge": overhangs(p),
+        "solid_ok": (len(holder.Solids), holder.isValid()),
+        "volumen_cm3": round(holder.Volume / 1000, 1),
+        "platte_in_taschen": round(PLATE - POCKET, 1),
+        "druckmasse": (round(pb.XLength, 1), round(pb.YLength, 1), round(pb.ZLength, 1)),
+        "holz_im_mdf": round(10.0 - (PLATE - SINK), 1),
+        "m5_ins_profil": {"2020 M5x6": (bolt_depth(6), PROFILE_SLOT_DEPTH["2020"]),
+                          "2020 M5x8": (bolt_depth(8), PROFILE_SLOT_DEPTH["2020"]),
+                          "3030 M5x8": (bolt_depth(8), PROFILE_SLOT_DEPTH["3030"]),
+                          "3030 M5x10": (bolt_depth(10), PROFILE_SLOT_DEPTH["3030"])},
+        "unter_senkbohrung": round(PLATE - SINK - BOLT_HEAD_H, 2),
+        "senkungen_abstand_rand": hole_gaps(),
+    }
+    if export and EXPORT_DIR:
+        import Import
+        import MeshPart
+        os.makedirs(EXPORT_DIR, exist_ok=True)
+        doc.saveAs(os.path.join(EXPORT_DIR, "usb_hub_halter.FCStd"))
+        Import.export([objs[n] for n in objs if n != "Rueckwand"],
+                      os.path.join(EXPORT_DIR, "usb_hub_halter_mit_hub.step"))
+        p.exportStep(os.path.join(EXPORT_DIR, "usb_hub_halter.step"))
+        MeshPart.meshFromShape(Shape=p, LinearDeflection=0.02, AngularDeflection=0.1,
+                               Relative=False).write(os.path.join(EXPORT_DIR, "usb_hub_halter.stl"))
+    return doc, report
+
+
+if __name__ in ("__main__", "builtins") or not App.GuiUp:
+    _doc, _report = build(export=True)
+    print(_report)

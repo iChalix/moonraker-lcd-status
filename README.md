@@ -242,6 +242,49 @@ Vor dem Druck nachmessen und oben im Skript anpassen: die Druckerfront
 [`cad/i3mega_gehaeuse.py`](cad/i3mega_gehaeuse.py), genauso wie oben
 beschrieben; die Dateien landen in `cad/i3mega/`.
 
+### Halter für den USB-Hub Acer ODK350
+
+Anstelle eines einfachen Hubs (siehe
+[unten](#nicht-an-denselben-einfachen-hub-wie-eine-klipper-mcu)) kann der Acer
+ODK350 dienen (4 × USB-A, Genesys Logic). Für ihn gibt es in
+[`cad/usb_hub/`](cad/usb_hub) einen Halter. Er lässt sich auf eine Platte
+schrauben, etwa die Holz-Rückwand des BLV-Cube, oder an ein 2020- bzw.
+3030-Profil, senkrecht oder waagerecht.
+
+| Datei | Teil |
+|---|---|
+| `usb_hub_halter.stl` | Halter, mit der Wandseite nach unten drucken, ohne Stützen |
+| `usb_hub_halter_mit_hub.step` | Halter mit Hub, Steckern und Kabel zur Kontrolle |
+
+Der Hub liegt flach auf, das Kabel zeigt nach unten und der Stromanschluss nach
+oben. Die Buchsen zeigen wahlweise nach links (Logo vorn) oder nach rechts (Hub
+umgedreht, Logo zur Wand). Der Halter ist dafür symmetrisch, die Schienen sind
+auf beiden Seiten bei den Steckern unterbrochen. So geht's:
+
+1. Den Halter anschrauben. Alle Köpfe liegen versenkt und später unter dem Hub.
+   Es werden immer nur zwei Löcher gebraucht:
+
+   | Untergrund | Löcher | Schrauben |
+   |---|---|---|
+   | Platte (Holz, MDF) | die zwei kleinen, oben und unten (Senkung 90°) | Senkkopf-Holzschraube 3,5 × 10 mm, greift 5,8 mm ins Holz (mit 12 mm: 7,8 mm) |
+   | Profil senkrecht | die zwei großen auf der Mittellinie, 30 mm Abstand (flache Senkbohrung) | M5-Linsenkopf (ISO 7380) mit M5-Hammermutter |
+   | Profil waagerecht | die zwei großen nebeneinander in der Mitte, 18 mm Abstand | wie senkrecht |
+
+   Die Platte ist 4,5 mm dick, damit die Linsenköpfe ganz darin verschwinden.
+   M5-Länge: 6 mm bei 2020, 8 oder 10 mm bei 3030. Eine 8-mm-Schraube stößt beim
+   2020 auf den Grund der Nut.
+2. Das Kabel von vorn in den Schlitz im Anschlag legen. Den Hub von oben zwischen
+   die Schienen schieben, bis er auf dem Anschlag steht.
+3. Das Kabel darunter in den Clip drücken. Er dient als Zugentlastung.
+
+Zum Herausnehmen den Hub einfach nach oben ziehen. Die Buchsen und der Stromanschluss
+bleiben frei, die LED sieht man durch ein Fenster in der Schiene. Der Halter
+misst 36 × 125 × 19 mm. Gemessen sind der Hub (106 × 31 × 10 mm), das Kabel
+(4,4 mm) und die Lage der Buchsen (14,6 mm vom Stromende bis zur ersten, 22,1 mm
+vom Kabelende bis zur letzten). Alles lässt sich oben in
+[`cad/usb_hub_halter.py`](cad/usb_hub_halter.py) anpassen, genauso wie die
+Schrauben (`WOOD_*`, `BOLT_*`).
+
 ## Sketch aufspielen
 
 [`arduino/MoonrakerLcdStatus`](arduino/MoonrakerLcdStatus/MoonrakerLcdStatus.ino)

@@ -22,6 +22,10 @@ Release einen datierten Abschnitt.
   Gewindeeinsätze im Deckel geschraubt.
 * Tischhalter (`cad/tischhalter.stl`) für alle Gehäuseformen: Das Gehäuse hängt
   mit den Schlüssellöchern daran und steht 20° geneigt auf dem Tisch.
+* Halter für den USB-Hub Acer ODK350 (`cad/usb_hub/`), auf eine Platte (z. B.
+  MDF-Rückwand des BLV-Cube) oder an ein 2020-/3030-Profil geschraubt, senkrecht
+  oder waagerecht. Der Hub wird von oben eingeschoben, die Buchsen zeigen nach
+  links oder rechts, das Kabel hält ein Clip.
 
 ### Geändert
 
