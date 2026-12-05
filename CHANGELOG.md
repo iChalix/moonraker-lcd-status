@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-05
+
 ### Neu
 
 * Gehäuse für das Netzwerk-Display: In allen vier Formen ein eigener Deckel
