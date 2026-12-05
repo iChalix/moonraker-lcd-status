@@ -13,6 +13,12 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* ESP-Firmware esp-1.1.0: Ist kein Drucker verbunden, wird das Display nach
+  30 s ohne Bedienung dunkel. Drehen oder Klicken macht es wieder hell, ohne
+  etwas auszuwählen. Die ESP-Firmware muss dafür neu geflasht werden.
+
 ## [1.14.0] - 2026-12-05
 
 ### Neu

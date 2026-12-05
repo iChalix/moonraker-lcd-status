@@ -490,6 +490,12 @@ Reißt die Verbindung ab (Drucker aus, WLAN weg), versucht der ESP es 15 s lang
 neu und zeigt dann die Auswahl. Angezeigt wird `[display] name`, sonst der
 Hostname.
 
+Wird in der Auswahl 30 s lang nichts bedient, schaltet der ESP das Display
+dunkel; die Suche läuft im Hintergrund weiter. Drehen oder Klicken macht es
+wieder hell, ohne schon etwas auszuwählen, und nach weiteren 30 s ohne Bedienung
+wird es wieder dunkel. Die Zeit steht im Sketch als `CHOOSER_DARK` (0 = immer
+hell). Mit einem Drucker verbunden gilt das nicht, dort entscheidet der Dienst.
+
 Die Suche ist ein UDP-Broadcast. ESP und Pis müssen deshalb im selben Netz
 liegen; aus einem getrennten Gäste- oder IoT-WLAN findet der ESP die Drucker nicht.
 

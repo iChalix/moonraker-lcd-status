@@ -61,8 +61,9 @@
 #define WIFI_TIMEOUT 30000UL    // so lange beim Start aufs WLAN warten
 #define RECONNECT_TIME 15000UL  // Verbindung weg: so lange neu versuchen
 #define HOST_TIMEOUT 30000UL    // ohne Nachricht vom Dienst wird das Display dunkel
+#define CHOOSER_DARK 30000UL    // Auswahl ohne Bedienung: danach dunkel, 0 = immer hell
 
-#define FIRMWARE_VERSION "esp-1.0.0"
+#define FIRMWARE_VERSION "esp-1.1.0"
 #define PROTOCOL_VERSION "1"
 #define LOG_BAUD 115200
 
@@ -129,6 +130,7 @@ int cursor = 0;               // Auswahl: Index in der Liste (Drucker + "WLAN ei
 int top = 0;                  // erste sichtbare Zeile der Liste
 unsigned long lastSearch = 0, modeSince = 0, lastAttempt = 0;
 unsigned long lostSince = 0;  // seit wann die Verbindung zum Drucker fehlt
+unsigned long lastInput = 0;  // letzte Bedienung, fuer CHOOSER_DARK
 IPAddress targetIp;
 uint16_t targetPort = 0;
 char targetName[21] = "";
@@ -139,7 +141,7 @@ bool setupManual = false;     // ueber das Menue geoeffnet, nicht wegen fehlende
 
 uint8_t lcdAddress = 0;    // 0 = kein Display gefunden
 bool backlight = true;     // Wunsch des Dienstes
-bool asleep = false;       // dunkel, weil der Dienst schweigt
+bool asleep = false;       // dunkel: Dienst schweigt oder Auswahl unbedient
 unsigned long lcdRetryAt = 0;
 
 uint8_t want[LCD_ROWS][LCD_COLS];  // Sollinhalt (Codes wie im Protokoll)
@@ -769,7 +771,7 @@ void drawChooser() {
 void enterChooser() {
   if (client.connected()) client.stop();
   mode = MODE_CHOOSE;
-  modeSince = millis();
+  modeSince = lastInput = millis();
   localScreen();
   search();
   drawChooser();
@@ -820,6 +822,14 @@ void choose() {
 // ------------------------------------------------------------ Bedienung
 
 void handleInput(char kind, int steps) {
+  lastInput = millis();
+  if (mode == MODE_CHOOSE && asleep) {  // nur wecken, nichts auswaehlen
+    LOG("Auswahl wieder hell\n");
+    setAsleep(false);
+    setBacklight(backlight);
+    search();
+    return;
+  }
   if (mode == MODE_SESSION) {
     char text[8];
     if (kind == 'R') snprintf(text, sizeof(text), "R%d", steps);
@@ -936,6 +946,12 @@ void loop() {
         search();
       }
       drawChooser();
+      // kein Drucker gewaehlt: nach CHOOSER_DARK ohne Bedienung dunkel
+      if (CHOOSER_DARK && !asleep && millis() - lastInput >= CHOOSER_DARK) {
+        LOG("Auswahl dunkel\n");
+        setAsleep(true);
+        setBacklight(backlight);  // schaltet die Beleuchtung aus, der Wunsch bleibt
+      }
       break;
 
     case MODE_SESSION:
