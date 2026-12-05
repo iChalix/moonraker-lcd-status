@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-12-05
+
 ### Behoben
 
 * Weitere Instanzen (`install.sh --instance`): Der empfohlene Eintrag
