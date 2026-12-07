@@ -80,6 +80,10 @@ Release einen datierten Abschnitt.
   MDF-Rückwand des BLV-Cube) oder an ein 2020-/3030-Profil geschraubt, senkrecht
   oder waagerecht. Der Hub wird von oben eingeschoben, die Buchsen zeigen nach
   links oder rechts, das Kabel hält ein Clip.
+* Versatzschiene für den ODK350-Halter (`cad/usb_hub/usb_hub_versatz_3030.stl`):
+  Der Halter sitzt neben einem 3030-Profil statt darauf, bei senkrechtem Profil
+  links oder rechts, bei waagerechtem darunter. Der Abstand ist über Langlöcher
+  einstellbar.
 * Warnung bei USB-Störungen: Muss Klipper an eine MCU im Mittel der letzten
   5 Minuten mehr als `[warnings] retransmits` (50) Bytes je Minute wiederholen,
   zeigt die Statusseite „USB-Störung <MCU> (n/min)“ und die Beleuchtung bleibt an.

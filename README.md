@@ -255,6 +255,7 @@ schrauben, etwa die Holz-Rückwand des BLV-Cube, oder an ein 2020- bzw.
 |---|---|
 | `usb_hub_halter.stl` | Halter, mit der Wandseite nach unten drucken, ohne Stützen |
 | `usb_hub_halter_mit_hub.step` | Halter mit Hub, Steckern und Kabel zur Kontrolle |
+| `usb_hub_versatz_3030.stl` | Versatzschiene für 3030, siehe unten (nur bei Bedarf) |
 
 Der Hub liegt flach auf, das Kabel zeigt nach unten und der Stromanschluss nach
 oben. Die Buchsen zeigen wahlweise nach links (Logo vorn) oder nach rechts (Hub
@@ -284,6 +285,30 @@ misst 36 × 125 × 19 mm. Gemessen sind der Hub (106 × 31 × 10 mm), das Kabel
 vom Kabelende bis zur letzten). Alles lässt sich oben in
 [`cad/usb_hub_halter.py`](cad/usb_hub_halter.py) anpassen, genauso wie die
 Schrauben (`WOOD_*`, `BOLT_*`).
+
+#### Versatzschiene für 3030-Profil
+
+Soll der Hub nicht auf dem Profil sitzen, sondern daneben, kommt zwischen Halter
+und Profil die Versatzschiene (`usb_hub_versatz_3030.stl`, 118 × 36 × 7 mm, mit
+der glatten Vorderseite nach unten drucken, ohne Stützen).
+`usb_hub_versatz_3030_montage.step` zeigt beide Lagen. Die Schiene hat zwei
+Langlöcher, so lässt sich der Abstand beim Einbau einstellen:
+
+| Profil | Schiene | Halter an der Schiene | Abstand Halter–Profil |
+|---|---|---|---|
+| senkrecht | waagerecht, Halter links oder rechts (Schiene drehen) | Lochpaar nebeneinander (18 mm) | 0 bis 60 mm |
+| waagerecht | senkrecht, Halter hängt unter dem Profil | Lochpaar auf der Mittellinie (30 mm) | 0 bis 21 mm |
+
+1. Die Schiene mit 2× M5×14-Linsenkopf in Hammermuttern ans Profil schrauben, die
+   beiden Schrauben sitzen in derselben Nut. Die gedruckten Dreh-Nutensteine
+   (`cad/nutenstein_3030.stl`) gehen ebenso. Den Abstand einstellen, festziehen.
+2. Zwei M5-Sechskantmuttern hinten in die Taschen der Schiene stecken, an den
+   beiden Löchern, die zum Lochpaar des Halters passen.
+3. Den Halter mit 2× M5×8-Linsenkopf an die Schiene schrauben, die Köpfe liegen
+   versenkt im Halter. Dann den Hub einschieben wie oben.
+
+Die M5×8 greift 3,9 mm in die Mutter und endet knapp vor der Rückseite, die M5×14
+ragt 7 mm in die Profilnut (9 mm tief).
 
 ## Sketch aufspielen
 

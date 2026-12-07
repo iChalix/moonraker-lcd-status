@@ -6,6 +6,7 @@
 #     Senkbohrungen auf der Mittellinie, 30 mm Abstand, in Hammermuttern
 #   - Profil waagerecht: zwei M5-Linsenkopfschrauben nebeneinander in der Mitte
 #   Laenge M5: 6 mm bei 2020 (Nut 6,1 mm tief), 8 mm bei 3030.
+#   - Neben einem 3030-Profil: ueber die Versatzschiene (siehe unten, eigener Export).
 #
 #   - Der Hub liegt flach auf der Grundplatte, das Kabel zeigt nach unten, der
 #     Stromanschluss nach oben. Die Buchsen zeigen wahlweise nach links (Logo vorn)
@@ -264,9 +265,142 @@ def dummies(side=-1):
     return d
 
 
+# ------------------------------------------------------------------ Versatzschiene 3030
+# Schiene zwischen Halter und 3030-Profil: Der Halter sitzt neben dem Profil, der
+# Versatz ist ueber zwei Langloecher einstellbar.
+#   - Profil senkrecht: Schiene waagerecht, Halter mit dem waagerechten Lochpaar
+#     (18 mm) links oder rechts neben dem Profil (Schiene um 180 Grad drehen).
+#   - Profil waagerecht: Schiene senkrecht, Halter mit dem senkrechten Lochpaar
+#     (30 mm) unter dem Profil.
+#   - Der Halter wird mit M5x8-Linsenkopf in Sechskantmuttern geschraubt, die hinten
+#     in Taschen der Schiene stecken; die Schiene mit M5x14-Linsenkopf in Hammermuttern
+#     (oder die gedruckten Dreh-Nutensteine aus lcd_gehaeuse.py) ans Profil.
+#   - Erst die Schiene ans Profil, dann den Halter an die Schiene, dann den Hub einschieben.
+# Schienenkoordinaten: u laengs (u = 0 ist das gemeinsame Loch beider Lochpaare),
+# v quer (Mitte 0), w durch die Dicke (w = 0 Profilseite). Gedruckt mit der
+# Vorderseite (Halterseite) auf dem Druckbett, ohne Stuetzen.
+BAR_T = 7.0                   # Dicke: Mutter 4,3 + 2,7 Material davor
+BAR_W = W + 2 * RAIL          # so breit wie der Halter
+NUT_AF, NUT_H = 8.3, 4.3      # Tasche fuer Sechskantmutter M5 (SW 8, 4 mm hoch)
+BAR_PAIR_H = (0.0, BOLT_H_DX)                          # Profil senkrecht
+BAR_PAIR_V = (0.0, BOLT_V_Z[1] - BOLT_V_Z[0])          # Profil waagerecht
+BAR_SLOT_V = 11.0             # Langloecher bei v = +-11: beide Schrauben in derselben Profilnut
+BAR_TRAVEL = 60.0             # Verstellweg der Langloecher
+P3030 = dict(size=30.0, open=8.2, lip=2.2, inner=16.5, depth=9.0)   # wie lcd_gehaeuse.py
+BAR_BOLT_HEAD_D = 9.5         # Linsenkopf ISO 7380 M5
+BAR_BOLT_L = 14.0             # M5 Schiene -> Profil
+HOLDER_BOLT_L = 8.0           # M5 Halter -> Schiene
+# Halterkante bzw. -oberkante relativ zum Loch u = 0 (in u)
+A_EDGE = BOLT_H_DX / 2 + CX + RAIL           # Profil senkrecht: Halterkante zum Profil hin
+B_EDGE = HUB_L - BOLT_V_Z[0]                 # Profil waagerecht: Oberkante des Halters
+BAR_SLOT_U0 = A_EDGE + P3030["size"] / 2     # Profil senkrecht: Halter buendig neben dem Profil
+BAR_SLOT_U1 = BAR_SLOT_U0 + BAR_TRAVEL
+BAR_U0 = -(CX + RAIL - BOLT_H_DX / 2)        # buendig mit der Aussenkante des Halters
+BAR_U1 = BAR_SLOT_U1 + BOLT_HOLE / 2 + 4.0
+assert B_EDGE + P3030["size"] / 2 < BAR_SLOT_U1
+
+
+def hex_prism(af, c, z0, z1):
+    r = af / math.sqrt(3)
+    pts = [(c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a)))
+           for a in range(0, 360, 60)]
+    return prism(pts, z0, z1)
+
+
+def make_offset_bar():
+    """Versatzschiene in eigenen Koordinaten (u, v, w)."""
+    b = box(BAR_U0, BAR_U1, -BAR_W / 2, BAR_W / 2, 0, BAR_T)
+    b = b.makeFillet(CORNER, [e for e in b.Edges
+                              if abs(e.Vertexes[0].Point.z - e.Vertexes[1].Point.z) > 1])
+    for u in sorted(set(BAR_PAIR_H + BAR_PAIR_V)):
+        b = b.cut(cyl(BOLT_HOLE / 2, V(u, 0, -1), V(0, 0, 1), BAR_T + 2))
+        b = b.cut(hex_prism(NUT_AF, (u, 0), -1, NUT_H))      # Mutter von hinten
+    r = BOLT_HOLE / 2
+    for v in (-BAR_SLOT_V, BAR_SLOT_V):
+        b = b.cut(box(BAR_SLOT_U0, BAR_SLOT_U1, v - r, v + r, -1, BAR_T + 1))
+        for u in (BAR_SLOT_U0, BAR_SLOT_U1):
+            b = b.cut(cyl(r, V(u, v, -1), V(0, 0, 1), BAR_T + 2))
+    return b.removeSplitter()
+
+
+def bar_matrix(case):
+    """Schiene -> Halterkoordinaten. 'A': Profil senkrecht, 'B': Profil waagerecht."""
+    y0 = -PLATE - BAR_T
+    if case == "A":     # u -> x, v -> -z, w -> y
+        return App.Matrix(1, 0, 0, CX - BOLT_H_DX / 2, 0, 0, 1, y0, 0, -1, 0, BOLT_H_Z, 0, 0, 0, 1)
+    return App.Matrix(0, 1, 0, CX, 0, 0, 1, y0, 1, 0, 0, BOLT_V_Z[0], 0, 0, 0, 1)  # u -> z, v -> x
+
+
+def placed(shape, m):
+    s = shape.copy()
+    s.transformShape(m)
+    return s
+
+
+def profile_3030(u_p, length=260.0):
+    """3030-Profil (Platzhalter) mit Nut zur Schiene, Mitte bei u_p, quer zur Schiene."""
+    p, half = P3030["size"], P3030["size"] / 2
+    prof = box(u_p - half, u_p + half, -length / 2, length / 2, -p, 0)
+    for hw, d0, d1 in ((P3030["open"] / 2, -0.01, P3030["lip"] + 0.01),
+                       (P3030["inner"] / 2, P3030["lip"], P3030["depth"])):
+        prof = prof.cut(box(u_p - hw, u_p + hw, -length, length, -d1, -d0))
+    return prof
+
+
+def bar_bolts(u_p):
+    """M5-Linsenkoepfe Schiene -> Profil, in der Nut des Profils."""
+    out = []
+    for v in (-BAR_SLOT_V, BAR_SLOT_V):
+        out.append(cyl(BAR_BOLT_HEAD_D / 2, V(u_p, v, BAR_T), V(0, 0, 1), BOLT_HEAD_H))
+        out.append(cyl(2.5, V(u_p, v, BAR_T - BAR_BOLT_L), V(0, 0, 1), BAR_BOLT_L))
+    return fuse(out)
+
+
+def holder_bolts(case):
+    """M5x8-Linsenkoepfe Halter -> Schiene und Sechskantmuttern, in Schienenkoordinaten."""
+    bolts, nuts = [], []
+    w_head = BAR_T + PLATE - SINK - BOLT_HEAD_H     # Boden der Senkbohrung im Halter
+    for u in (BAR_PAIR_H if case == "A" else BAR_PAIR_V):
+        bolts.append(cyl(BAR_BOLT_HEAD_D / 2, V(u, 0, w_head), V(0, 0, 1), BOLT_HEAD_H))
+        bolts.append(cyl(2.5, V(u, 0, w_head - HOLDER_BOLT_L), V(0, 0, 1), HOLDER_BOLT_L))
+        n = hex_prism(8.0, (u, 0), 0.15, 4.15)
+        nuts.append(n.cut(cyl(2.5, V(u, 0, -1), V(0, 0, 1), 7)))
+    return fuse(bolts), fuse(nuts)
+
+
+def offset_assembly(case, u_p, side=-1, holder=None, bar=None):
+    """Halter, Hub, Schiene, Profil und Schrauben in Halterkoordinaten."""
+    m = bar_matrix(case)
+    bolts, nuts = holder_bolts(case)
+    d = {"USB_Hub_Halter": holder or make_holder(), "Versatzschiene": placed(bar or make_offset_bar(), m),
+         "Profil_3030": placed(profile_3030(u_p), m), "Profilschrauben": placed(bar_bolts(u_p), m),
+         "Halterschrauben": placed(bolts, m), "Muttern": placed(nuts, m)}
+    hub = dummies(side)
+    hub.pop("Rueckwand")
+    d.update(hub)
+    return d
+
+
+def offset_checks():
+    """Kollisionen fuer beide Lagen, an beiden Enden der Langloecher, Buchsen links/rechts."""
+    out = {}
+    holder, bar = make_holder(), make_offset_bar()
+    b_min = B_EDGE + P3030["size"] / 2
+    for case, ups in (("A", (BAR_SLOT_U0, BAR_SLOT_U1)), ("B", (b_min, BAR_SLOT_U1))):
+        for u_p in ups:
+            for side in (-1, 1):
+                found = collisions(offset_assembly(case, u_p, side, holder, bar))
+                if found:
+                    out["%s u=%.1f %s" % (case, u_p, "rechts" if side > 0 else "links")] = found
+    return out
+
+
 COLORS = {"USB_Hub_Halter": (0.85, 0.45, 0.10), "Hub": (0.10, 0.10, 0.10), "Stecker": (0.20, 0.20, 0.22),
           "LED": (0.20, 0.40, 0.90), "Knickschutz": (0.10, 0.10, 0.10), "Kabel": (0.10, 0.10, 0.10),
-          "Stromstecker": (0.15, 0.15, 0.15), "Rueckwand": (0.75, 0.60, 0.40)}
+          "Stromstecker": (0.15, 0.15, 0.15), "Rueckwand": (0.75, 0.60, 0.40),
+          "Versatzschiene": (0.95, 0.60, 0.15), "Profil_3030": (0.75, 0.75, 0.78),
+          "Profilschrauben": (0.30, 0.30, 0.32), "Halterschrauben": (0.30, 0.30, 0.32),
+          "Muttern": (0.55, 0.55, 0.58)}
 SKIP = [{"Hub", "LED"}, {"Hub", "Stecker"}, {"Hub", "Knickschutz"}, {"Knickschutz", "Kabel"},
         {"Hub", "Stromstecker"}]
 
@@ -370,6 +504,56 @@ def build(export=True):
     return doc, report
 
 
+def build_offset(export=True):
+    """Versatzschiene: Druckteil und Zusammenbau beider Lagen (Profil waagerecht daneben)."""
+    name = "usb_hub_versatz_3030"
+    if name in App.listDocuments():
+        App.closeDocument(name)
+    doc = App.newDocument(name)
+    bar = make_offset_bar()
+    objs = []
+    shift = {"A": V(0, 0, 0), "B": V(-(BAR_U1 + 60), 0, 0)}
+    for case, u_p in (("A", BAR_SLOT_U0 + BAR_TRAVEL / 2), ("B", BAR_SLOT_U1)):
+        for n, s in offset_assembly(case, u_p).items():
+            s = s.copy()
+            s.translate(shift[case])
+            o = doc.addObject("Part::Feature", "%s_%s" % (n, case))
+            o.Shape = s
+            if App.GuiUp:
+                o.ViewObject.ShapeColor = COLORS.get(n, (0.10, 0.10, 0.10))
+            objs.append(o)
+    doc.recompute()
+    p = bar.copy()
+    p.rotate(V(0, 0, 0), V(1, 0, 0), 180)          # Vorderseite auf das Druckbett
+    bb = p.optimalBoundingBox()
+    p.translate(V(-bb.XMin, -bb.YMin, -bb.ZMin))
+    pb = p.optimalBoundingBox()
+    report = {
+        "kollisionen": offset_checks(),
+        "solid_ok": (len(bar.Solids), bar.isValid()),
+        "ueberhaenge": overhangs(p),
+        "volumen_cm3": round(bar.Volume / 1000, 1),
+        "druckmasse": (round(pb.XLength, 1), round(pb.YLength, 1), round(pb.ZLength, 1)),
+        "versatz_senkrecht": (0.0, round(BAR_TRAVEL, 1)),
+        "versatz_waagerecht": (0.0, round(BAR_SLOT_U1 - B_EDGE - P3030["size"] / 2, 1)),
+        "m5x8_in_mutter": round(HOLDER_BOLT_L - (PLATE - SINK - BOLT_HEAD_H) - (BAR_T - NUT_H), 2),
+        "m5x8_spitze_vor_rueckseite": round(BAR_T - (HOLDER_BOLT_L - (PLATE - SINK - BOLT_HEAD_H)), 2),
+        "m5x14_ins_profil": (round(BAR_BOLT_L - BAR_T, 1), P3030["depth"]),
+    }
+    if export and EXPORT_DIR:
+        import Import
+        import MeshPart
+        os.makedirs(EXPORT_DIR, exist_ok=True)
+        doc.saveAs(os.path.join(EXPORT_DIR, name + ".FCStd"))
+        Import.export(objs, os.path.join(EXPORT_DIR, name + "_montage.step"))
+        p.exportStep(os.path.join(EXPORT_DIR, name + ".step"))
+        MeshPart.meshFromShape(Shape=p, LinearDeflection=0.02, AngularDeflection=0.1,
+                               Relative=False).write(os.path.join(EXPORT_DIR, name + ".stl"))
+    return doc, report
+
+
 if __name__ in ("__main__", "builtins") or not App.GuiUp:
     _doc, _report = build(export=True)
     print(_report)
+    _doc2, _report2 = build_offset(export=True)
+    print(_report2)
