@@ -302,13 +302,16 @@ Langlöcher, so lässt sich der Abstand beim Einbau einstellen:
 1. Die Schiene mit 2× M5×14-Linsenkopf in Hammermuttern ans Profil schrauben, die
    beiden Schrauben sitzen in derselben Nut. Die gedruckten Dreh-Nutensteine
    (`cad/nutenstein_3030.stl`) gehen ebenso. Den Abstand einstellen, festziehen.
-2. Zwei M5-Sechskantmuttern hinten in die Taschen der Schiene stecken, an den
-   beiden Löchern, die zum Lochpaar des Halters passen.
-3. Den Halter mit 2× M5×8-Linsenkopf an die Schiene schrauben, die Köpfe liegen
-   versenkt im Halter. Dann den Hub einschieben wie oben.
+2. Den Halter mit 2× M5×8-Linsenkopf an die Schiene schrauben, Muttern braucht
+   es nicht: Die Löcher haben ein gedrucktes M5-Gewinde (mit 0,15 mm Spiel und
+   einer Fase am Eingang). Die Köpfe liegen versenkt im Halter.
+3. Den Hub einschieben wie oben.
 
-Die M5×8 greift 3,9 mm in die Mutter und endet knapp vor der Rückseite, die M5×14
-ragt 7 mm in die Profilnut (9 mm tief).
+Die M5×8 greift 6,5 mm ins Gewinde und endet knapp vor der Rückseite, die M5×14
+ragt 7 mm in die Profilnut (9 mm tief). Geht das Gewinde zu streng, `THREAD_CLEAR`
+im Skript erhöhen. Mit `BAR_THREAD = False` bekommt die Schiene stattdessen
+Kernlöcher (4,2 mm), in die die Schraube ihr Gewinde selbst schneidet, mit
+`BAR_NUTS = True` Taschen für M5-Sechskantmuttern.
 
 ## Sketch aufspielen
 

@@ -272,15 +272,24 @@ def dummies(side=-1):
 #     (18 mm) links oder rechts neben dem Profil (Schiene um 180 Grad drehen).
 #   - Profil waagerecht: Schiene senkrecht, Halter mit dem senkrechten Lochpaar
 #     (30 mm) unter dem Profil.
-#   - Der Halter wird mit M5x8-Linsenkopf in Sechskantmuttern geschraubt, die hinten
-#     in Taschen der Schiene stecken; die Schiene mit M5x14-Linsenkopf in Hammermuttern
+#   - Der Halter wird mit M5x8-Linsenkopf direkt in die Schiene geschraubt: Die
+#     Loecher haben ein gedrucktes M5-Gewinde (Steigung 0,8, mit Spiel). Mit
+#     BAR_THREAD = False bleibt nur das Kernloch (Schraube schneidet selbst), mit
+#     BAR_NUTS = True gibt es hinten Taschen fuer M5-Sechskantmuttern. Die Schiene kommt mit M5x14-Linsenkopf in Hammermuttern
 #     (oder die gedruckten Dreh-Nutensteine aus lcd_gehaeuse.py) ans Profil.
 #   - Erst die Schiene ans Profil, dann den Halter an die Schiene, dann den Hub einschieben.
 # Schienenkoordinaten: u laengs (u = 0 ist das gemeinsame Loch beider Lochpaare),
 # v quer (Mitte 0), w durch die Dicke (w = 0 Profilseite). Gedruckt mit der
 # Vorderseite (Halterseite) auf dem Druckbett, ohne Stuetzen.
-BAR_T = 7.0                   # Dicke: Mutter 4,3 + 2,7 Material davor
+BAR_T = 7.0                   # Dicke: Gewinde 6,5 mm tief (bzw. Mutter 4,3 + 2,7 davor)
 BAR_W = W + 2 * RAIL          # so breit wie der Halter
+BAR_NUTS = False              # True: Taschen fuer Muttern statt Gewinde
+BAR_THREAD = True             # gedrucktes M5-Gewinde; False: nur Kernloch BAR_CORE
+BAR_CORE = 4.2                # Kernloch M5 zum Selbstschneiden (wie NUT_CORE in lcd_gehaeuse.py)
+THREAD_P = 0.8                # M5 Regelgewinde
+THREAD_CLEAR = 0.15           # radiales Spiel des gedruckten Gewindes
+THREAD_R_IN = 4.134 / 2 + THREAD_CLEAR    # Kerndurchmesser Mutter D1 = 4,134
+THREAD_R_OUT = 5.0 / 2 + THREAD_CLEAR     # Nenndurchmesser
 NUT_AF, NUT_H = 8.3, 4.3      # Tasche fuer Sechskantmutter M5 (SW 8, 4 mm hoch)
 BAR_PAIR_H = (0.0, BOLT_H_DX)                          # Profil senkrecht
 BAR_PAIR_V = (0.0, BOLT_V_Z[1] - BOLT_V_Z[0])          # Profil waagerecht
@@ -307,21 +316,67 @@ def hex_prism(af, c, z0, z1):
     return prism(pts, z0, z1)
 
 
+def thread_groove(u, z0, z1):
+    """Gewindegang eines M5-Innengewindes (ISO, 60 Grad) als Koerper zum Abziehen.
+    Breite des Gangs: P/4 Flanke frei am Kern, P/8 am Nenndurchmesser."""
+    helix = Part.makeHelix(THREAD_P, z1 - z0, THREAD_R_IN)
+    helix.translate(V(u, 0, z0))
+    ri = THREAD_R_IN - 0.1                          # etwas ins Kernloch hinein
+    wi = 0.75 * THREAD_P / 2 + 0.1 * math.tan(math.radians(30))
+    wo = THREAD_P / 16
+    pts = [V(u + THREAD_R_OUT, 0, z0 - wo), V(u + THREAD_R_OUT, 0, z0 + wo),
+           V(u + ri, 0, z0 + wi), V(u + ri, 0, z0 - wi)]
+    return Part.Wire(helix).makePipeShell([Part.makePolygon(pts + [pts[0]])], True, True)
+
+
 def make_offset_bar():
     """Versatzschiene in eigenen Koordinaten (u, v, w)."""
     b = box(BAR_U0, BAR_U1, -BAR_W / 2, BAR_W / 2, 0, BAR_T)
     b = b.makeFillet(CORNER, [e for e in b.Edges
                               if abs(e.Vertexes[0].Point.z - e.Vertexes[1].Point.z) > 1])
-    for u in sorted(set(BAR_PAIR_H + BAR_PAIR_V)):
-        b = b.cut(cyl(BOLT_HOLE / 2, V(u, 0, -1), V(0, 0, 1), BAR_T + 2))
-        b = b.cut(hex_prism(NUT_AF, (u, 0), -1, NUT_H))      # Mutter von hinten
     r = BOLT_HOLE / 2
     for v in (-BAR_SLOT_V, BAR_SLOT_V):
         b = b.cut(box(BAR_SLOT_U0, BAR_SLOT_U1, v - r, v + r, -1, BAR_T + 1))
         for u in (BAR_SLOT_U0, BAR_SLOT_U1):
             b = b.cut(cyl(r, V(u, v, -1), V(0, 0, 1), BAR_T + 2))
-    return b.removeSplitter()
+    holes = sorted(set(BAR_PAIR_H + BAR_PAIR_V))
+    if BAR_NUTS:
+        for u in holes:
+            b = b.cut(cyl(BOLT_HOLE / 2, V(u, 0, -1), V(0, 0, 1), BAR_T + 2))
+            b = b.cut(hex_prism(NUT_AF, (u, 0), -1, NUT_H))      # Mutter von hinten
+        return b.removeSplitter()
+    if not BAR_THREAD:
+        for u in holes:
+            b = b.cut(cyl(BAR_CORE / 2, V(u, 0, -1), V(0, 0, 1), BAR_T + 2))
+        return b.removeSplitter()
+    # Gewinde zuletzt und ohne removeSplitter (das haengt an den Schraubenflaechen);
+    # Kernloch, Gang und Fase erst vereinigen, dann abziehen (Gang allein nach dem
+    # Kernloch abzuziehen schlaegt in OCC still fehl)
+    b = b.removeSplitter()
+    c = THREAD_R_OUT + 0.3 - THREAD_R_IN           # Fase am Eingang (Halterseite)
+    for u in holes:
+        tool = cyl(THREAD_R_IN, V(u, 0, -1), V(0, 0, 1), BAR_T + 2).fuse(thread_groove(u, -1.0, BAR_T + 1.0))
+        tool = tool.fuse(Part.makeCone(THREAD_R_IN, THREAD_R_OUT + 0.3, c, V(u, 0, BAR_T - c), V(0, 0, 1)))
+        b = b.cut(tool)
+    return b
 
+
+
+def thread_probe(bar, u=0.0):
+    """Punkte auf dem Gewindezahn einer M5-Schraube (r 2,3 und 2,45): in Phase
+    muessen alle frei sein, um eine halbe Steigung versetzt alle im Material."""
+    out = []
+    for dz in (0.0, THREAD_P / 2):
+        hits = n = 0
+        for k in range(int(BAR_T / THREAD_P * 24)):
+            a, z = math.radians(k * 15), -1.0 + THREAD_P * k / 24 + dz
+            if z < 0.6 or z > BAR_T - 1.2:          # Enden und Fase auslassen
+                continue
+            for r in (2.3, 2.45):
+                n += 1
+                hits += bar.isInside(V(u + r * math.cos(a), r * math.sin(a), z), 1e-6, False)
+        out.append("%d/%d" % (hits, n))
+    return tuple(out)
 
 def bar_matrix(case):
     """Schiene -> Halterkoordinaten. 'A': Profil senkrecht, 'B': Profil waagerecht."""
@@ -357,15 +412,18 @@ def bar_bolts(u_p):
 
 
 def holder_bolts(case):
-    """M5x8-Linsenkoepfe Halter -> Schiene und Sechskantmuttern, in Schienenkoordinaten."""
+    """M5x8-Linsenkoepfe Halter -> Schiene (und Muttern), in Schienenkoordinaten.
+    Ohne Muttern steht der Schaft fuer den Kern des geschnittenen Gewindes."""
     bolts, nuts = [], []
     w_head = BAR_T + PLATE - SINK - BOLT_HEAD_H     # Boden der Senkbohrung im Halter
+    shank = 2.5 if BAR_NUTS else min(BAR_CORE / 2, THREAD_R_IN) - 0.05   # Gewindekern
     for u in (BAR_PAIR_H if case == "A" else BAR_PAIR_V):
         bolts.append(cyl(BAR_BOLT_HEAD_D / 2, V(u, 0, w_head), V(0, 0, 1), BOLT_HEAD_H))
-        bolts.append(cyl(2.5, V(u, 0, w_head - HOLDER_BOLT_L), V(0, 0, 1), HOLDER_BOLT_L))
-        n = hex_prism(8.0, (u, 0), 0.15, 4.15)
-        nuts.append(n.cut(cyl(2.5, V(u, 0, -1), V(0, 0, 1), 7)))
-    return fuse(bolts), fuse(nuts)
+        bolts.append(cyl(shank, V(u, 0, w_head - HOLDER_BOLT_L), V(0, 0, 1), HOLDER_BOLT_L))
+        if BAR_NUTS:
+            n = hex_prism(8.0, (u, 0), 0.15, 4.15)
+            nuts.append(n.cut(cyl(2.5, V(u, 0, -1), V(0, 0, 1), 7)))
+    return fuse(bolts), (fuse(nuts) if nuts else None)
 
 
 def offset_assembly(case, u_p, side=-1, holder=None, bar=None):
@@ -374,7 +432,9 @@ def offset_assembly(case, u_p, side=-1, holder=None, bar=None):
     bolts, nuts = holder_bolts(case)
     d = {"USB_Hub_Halter": holder or make_holder(), "Versatzschiene": placed(bar or make_offset_bar(), m),
          "Profil_3030": placed(profile_3030(u_p), m), "Profilschrauben": placed(bar_bolts(u_p), m),
-         "Halterschrauben": placed(bolts, m), "Muttern": placed(nuts, m)}
+         "Halterschrauben": placed(bolts, m)}
+    if nuts:
+        d["Muttern"] = placed(nuts, m)
     hub = dummies(side)
     hub.pop("Rueckwand")
     d.update(hub)
@@ -536,7 +596,9 @@ def build_offset(export=True):
         "druckmasse": (round(pb.XLength, 1), round(pb.YLength, 1), round(pb.ZLength, 1)),
         "versatz_senkrecht": (0.0, round(BAR_TRAVEL, 1)),
         "versatz_waagerecht": (0.0, round(BAR_SLOT_U1 - B_EDGE - P3030["size"] / 2, 1)),
-        "m5x8_in_mutter": round(HOLDER_BOLT_L - (PLATE - SINK - BOLT_HEAD_H) - (BAR_T - NUT_H), 2),
+        "gewinde_frei_versetzt": thread_probe(bar) if BAR_THREAD and not BAR_NUTS else None,
+        "m5x8_gewinde": round(HOLDER_BOLT_L - (PLATE - SINK - BOLT_HEAD_H)
+                              - ((BAR_T - NUT_H) if BAR_NUTS else 0.0), 2),
         "m5x8_spitze_vor_rueckseite": round(BAR_T - (HOLDER_BOLT_L - (PLATE - SINK - BOLT_HEAD_H)), 2),
         "m5x14_ins_profil": (round(BAR_BOLT_L - BAR_T, 1), P3030["depth"]),
     }
