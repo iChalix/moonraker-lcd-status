@@ -16,12 +16,17 @@ class FakeLink:
 
     network = False
 
-    def __init__(self, outcomes):
+    def __init__(self, outcomes, nodes=(None,)):
         self.outcomes = list(outcomes)
         self.connected = False
+        #: nacheinander gelieferte Kennzeichen des Geraeteknotens, das letzte bleibt
+        self.nodes = list(nodes)
 
     def stop(self):
         pass
+
+    def signature(self):
+        return self.nodes.pop(0) if len(self.nodes) > 1 else self.nodes[0]
 
     async def connect(self):
         outcome = self.outcomes.pop(0)
@@ -85,6 +90,54 @@ class ReconnectTest(unittest.TestCase):
     def test_short_sessions_keep_growing(self):
         delays = self.run_display([object()] * 4, session_seconds=1.0)
         self.assertEqual(delays, [3.0, 6.0, 12.0, 24.0])
+
+
+class WrongDeviceRetryTest(unittest.TestCase):
+    """Keine Kennung am USB-Port: einmal bald wiederholen, dann lange warten."""
+
+    def run_display(self, outcomes, nodes):
+        config = config_module.Config()
+        display = service.Display(config, ui=None, translate=lambda key: key)
+        link = FakeLink(outcomes, nodes)
+        connect = link.connect
+
+        async def connect_or_stop():
+            if not link.outcomes:
+                raise StopLoop
+            return await connect()
+
+        link.connect = connect_or_stop
+        display.link = link
+        delays = []
+
+        async def sleep(delay):
+            delays.append(delay)
+
+        with mock.patch.object(service.asyncio, "sleep", sleep), \
+                mock.patch.object(service.LOGGER, "warning"), mock.patch.object(service.LOGGER, "info"):
+            with self.assertRaises(StopLoop):
+                asyncio.run(display.run())
+        return delays
+
+    def test_first_failure_retries_soon_then_waits_long(self):
+        node = ("tty", 1, 1)
+        delays = self.run_display([WrongDevice("falsch")] * 2, [node])
+        # 3 s nach dem ersten Fehlschlag, danach wrong_device_delay (60 s) in Schritten
+        self.assertEqual(delays, [service.RECONNECT_DELAY] + [service.HOLD_CHECK] * 20)
+
+    def test_replugged_display_ends_the_long_wait(self):
+        old, new = ("tty", 1, 1), ("tty", 2, 2)
+        delays = self.run_display([WrongDevice("falsch")] * 2, [old] * 5 + [new])
+        self.assertEqual(delays, [service.RECONNECT_DELAY] + [service.HOLD_CHECK] * 3)
+
+    def test_new_node_gets_a_quick_retry_again(self):
+        first, second = ("tty", 1, 1), ("tty", 2, 2)
+        # Fehlschlag, Wiederholung scheitert, lange Pause endet durch Neuanstecken,
+        # am neuen Knoten wieder nur 3 s
+        delays = self.run_display(
+            [WrongDevice("falsch")] * 3, [first] * 3 + [second]
+        )
+        self.assertEqual(delays, [service.RECONNECT_DELAY, service.HOLD_CHECK, service.RECONNECT_DELAY])
 
 
 if __name__ == "__main__":

@@ -67,12 +67,16 @@ class Display:
 
     async def _run(self) -> None:
         failures = 0
+        #: Geraeteknoten, an dem die Kennung zuletzt ausblieb
+        wrong_node = None
         while True:
             delay = RECONNECT_DELAY
             started = None
+            watch = None
             try:
                 self.ident = await self.link.connect()
                 started = time.monotonic()
+                wrong_node = None
                 self._last_error = ""
                 await self._session()
             except Released:
@@ -81,6 +85,13 @@ class Display:
             except WrongDevice as exc:
                 self._note(str(exc))
                 delay = self._config.serial.wrong_device_delay
+                watch = self.link.signature()
+                if watch is not None and watch != wrong_node:
+                    # Erster Fehlschlag an diesem Geraeteknoten: Direkt nach dem
+                    # Anstecken scheitert die Kennung oft nur an einem gestoerten
+                    # Oeffnen (CH340 meldet -71). Einmal bald wiederholen.
+                    delay = RECONNECT_DELAY
+                wrong_node = watch
             except PortMissing as exc:
                 # nur ein Blick ins Dateisystem: schnell wieder da nach dem Anstecken
                 self._note(str(exc))
@@ -100,7 +111,27 @@ class Display:
             if delay is None:
                 await self._hold_while_printing()
                 delay = RECONNECT_DELAY
-            await asyncio.sleep(delay)
+            if watch is not None:
+                await self._wait_or_replug(delay, watch)
+            else:
+                await asyncio.sleep(delay)
+
+    async def _wait_or_replug(self, seconds: float, node) -> None:
+        """Bis zu ``seconds`` warten, frueher weiter, sobald sich der Arduino neu anmeldet.
+
+        ``node`` ist das Kennzeichen des Geraeteknotens beim Fehlschlag. Ein neues
+        Kennzeichen heisst: abgesteckt und wieder angesteckt, oder der Treiber
+        wurde neu gebunden. Nur ein Blick ins Dateisystem, ohne USB-Verkehr.
+        """
+        remaining = seconds
+        while remaining > 0:
+            step = min(HOLD_CHECK, remaining)
+            await asyncio.sleep(step)
+            remaining -= step
+            now = self.link.signature()
+            if now is not None and now != node:
+                LOGGER.info("Display wurde neu angesteckt")
+                return
 
     def _printing(self) -> bool:
         return self._printer is not None and self._printer.phase.active

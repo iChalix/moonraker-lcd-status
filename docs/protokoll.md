@@ -71,7 +71,9 @@ Name und Zustand sind ASCII ohne `|`, höchstens 20 Zeichen, z. B.
 ## Regeln
 
 - Vor der Kennung sendet der Dienst ausschließlich `?`. Kommt keine, schließt er
-  den Port und versucht es erst nach `wrong_device_delay` wieder.
+  den Port. Am frisch angesteckten Gerät versucht er es nach 3 s noch einmal,
+  danach erst nach `wrong_device_delay` – oder sobald sich der Arduino neu am USB
+  anmeldet.
 - Kommt 30 s lang keine gültige Nachricht, schaltet der Arduino Display und
   Beleuchtung aus; die nächste gültige schaltet sie wieder ein.
 - `?`, `L` und `P` bleiben in allen Protokollversionen gleich. Damit kann der

@@ -13,6 +13,13 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Behoben
+
+* Kam nach dem Anstecken des Displays keine Kennung (etwa weil der CH340 beim
+  Öffnen mit -71 gestört war), blieb das Display bis zu `wrong_device_delay`
+  (60 s) dunkel. Der Dienst versucht es jetzt nach 3 s noch einmal und bricht
+  die lange Pause ab, sobald sich der Arduino neu am USB anmeldet.
+
 ## [1.15.0] - 2026-12-05
 
 ### Neu
