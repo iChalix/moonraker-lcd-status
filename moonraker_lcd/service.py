@@ -73,9 +73,12 @@ class Display:
             delay = RECONNECT_DELAY
             started = None
             watch = None
+            #: Geraeteknoten der laufenden Sitzung
+            session_node = None
             try:
                 self.ident = await self.link.connect()
                 started = time.monotonic()
+                session_node = self.link.signature()
                 wrong_node = None
                 self._last_error = ""
                 await self._session()
@@ -101,6 +104,10 @@ class Display:
                     failures = 0
                 delay = self.retry_delay(failures)
                 failures += 1
+                # Wird das Display ab- und wieder angesteckt, nicht die ganze
+                # Pause abwarten: Ein neuer Geraeteknoten ist ein frischer CH340,
+                # kein haengender, den man mit Oeffnungsversuchen nur stoeren wuerde.
+                watch = session_node
                 if self.link.network:
                     # das Warten auf die naechste Verbindung kostet nichts
                     delay = 0.2

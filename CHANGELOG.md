@@ -13,6 +13,13 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Behoben
+
+* Wurde das USB-Display mehrmals kurz hintereinander ab- und wieder angesteckt,
+  wuchs die Pause bis zum nächsten Verbindungsversuch (3, 6, 12, 24 s ...), obwohl
+  der Arduino längst wieder da war. Der Dienst bricht die Pause jetzt ab, sobald
+  sich der Arduino neu am USB anmeldet.
+
 ## [1.15.1] - 2026-12-08
 
 ### Behoben
