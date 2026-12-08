@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.15.3] - 2026-12-08
+
 ### Behoben
 
 * Scheiterte das Öffnen am frisch angesteckten USB-Display (`[Errno 71]
