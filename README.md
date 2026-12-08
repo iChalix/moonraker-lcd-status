@@ -377,7 +377,9 @@ Antwortet der Arduino nicht mehr, versucht der Dienst es erst nach 3 s, dann nac
 6, 12, 24 ... bis höchstens `[serial] reconnect_max` (60 s). Ist der Port ganz
 verschwunden (abgesteckt), schaut er weiter alle 3 s nach, das kostet keinen
 USB-Verkehr. Meldet sich der Arduino neu am USB an (wieder angesteckt), bricht
-er die laufende Pause ab und verbindet sich sofort.
+er die laufende Pause ab und verbindet sich sofort. Scheitert dieser erste
+Versuch am frisch angesteckten Display (der CH340 meldet direkt nach dem
+Anstecken oft -71), wiederholt er ihn nach 3 s, erst danach wächst die Pause.
 
 Außerdem schont der Dienst den USB-Bus:
 

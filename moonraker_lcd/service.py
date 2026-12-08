@@ -67,8 +67,8 @@ class Display:
 
     async def _run(self) -> None:
         failures = 0
-        #: Geraeteknoten, an dem die Kennung zuletzt ausblieb
-        wrong_node = None
+        #: Geraeteknoten, an dem der letzte Versuch scheiterte
+        failed_node = None
         while True:
             delay = RECONNECT_DELAY
             started = None
@@ -79,7 +79,7 @@ class Display:
                 self.ident = await self.link.connect()
                 started = time.monotonic()
                 session_node = self.link.signature()
-                wrong_node = None
+                failed_node = None
                 self._last_error = ""
                 await self._session()
             except Released:
@@ -89,12 +89,12 @@ class Display:
                 self._note(str(exc))
                 delay = self._config.serial.wrong_device_delay
                 watch = self.link.signature()
-                if watch is not None and watch != wrong_node:
+                if watch is not None and watch != failed_node:
                     # Erster Fehlschlag an diesem Geraeteknoten: Direkt nach dem
                     # Anstecken scheitert die Kennung oft nur an einem gestoerten
                     # Oeffnen (CH340 meldet -71). Einmal bald wiederholen.
                     delay = RECONNECT_DELAY
-                wrong_node = watch
+                failed_node = watch
             except PortMissing as exc:
                 # nur ein Blick ins Dateisystem: schnell wieder da nach dem Anstecken
                 self._note(str(exc))
@@ -107,7 +107,15 @@ class Display:
                 # Wird das Display ab- und wieder angesteckt, nicht die ganze
                 # Pause abwarten: Ein neuer Geraeteknoten ist ein frischer CH340,
                 # kein haengender, den man mit Oeffnungsversuchen nur stoeren wuerde.
-                watch = session_node
+                if session_node is not None:
+                    watch = failed_node = session_node
+                else:
+                    watch = self.link.signature()
+                    if watch is not None and watch != failed_node:
+                        # Oeffnen am frisch angesteckten Display gescheitert
+                        # (CH340 meldet -71): einmal bald wiederholen.
+                        delay = RECONNECT_DELAY
+                    failed_node = watch
                 if self.link.network:
                     # das Warten auf die naechste Verbindung kostet nichts
                     delay = 0.2

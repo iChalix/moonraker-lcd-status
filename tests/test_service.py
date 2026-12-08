@@ -143,10 +143,10 @@ class WrongDeviceRetryTest(unittest.TestCase):
 class ReplugAfterLostSessionTest(unittest.TestCase):
     """Verbindung verloren: Neuanstecken beendet die wachsende Pause."""
 
-    def run_display(self, sessions, nodes):
+    def run_display(self, outcomes, nodes):
         config = config_module.Config()
         display = service.Display(config, ui=None, translate=lambda key: key)
-        link = FakeLink([object()] * sessions, nodes)
+        link = FakeLink(outcomes, nodes)
         connect = link.connect
 
         async def connect_or_stop():
@@ -174,13 +174,29 @@ class ReplugAfterLostSessionTest(unittest.TestCase):
     def test_same_node_waits_the_full_pause(self):
         node = ("tty", 1, 1)
         # Pausen 3, 6, 12 s in Schritten von HOLD_CHECK
-        self.assertEqual(self.run_display(3, [node]), [service.HOLD_CHECK] * 7)
+        self.assertEqual(self.run_display([object()] * 3, [node]), [service.HOLD_CHECK] * 7)
 
     def test_replug_cuts_the_pause_short(self):
         old, new = ("tty", 1, 1), ("tty", 2, 2)
         # Sitzung, Pruefung, Sitzung, 2 Pruefungen, Sitzung, dann neuer Knoten
         nodes = [old] * 7 + [new]
-        self.assertEqual(self.run_display(3, nodes), [service.HOLD_CHECK] * 5)
+        self.assertEqual(self.run_display([object()] * 3, nodes), [service.HOLD_CHECK] * 5)
+
+    def test_open_error_on_replugged_display_retries_soon(self):
+        old, new = ("tty", 1, 1), ("tty", 2, 2)
+        # Sitzung an old, verloren; neu angesteckt (new), Oeffnen scheitert zweimal
+        outcomes = [object(), LinkError("[Errno 71] Protocol error"), LinkError("[Errno 71] Protocol error")]
+        delays = self.run_display(outcomes, [old, new])
+        # 3 s bis zum Neuanstecken, 3 s statt 6 s nach dem ersten Oeffnungsfehler,
+        # danach wieder die wachsende Pause (12 s)
+        self.assertEqual(sum(delays), 3.0 + 3.0 + 12.0)
+
+    def test_open_error_on_same_node_keeps_growing(self):
+        node = ("tty", 1, 1)
+        outcomes = [LinkError("[Errno 71] Protocol error")] * 3
+        delays = self.run_display(outcomes, [node])
+        # erster Fehlschlag am Knoten 3 s, danach 6 und 12 s
+        self.assertEqual(sum(delays), 3.0 + 6.0 + 12.0)
 
 
 if __name__ == "__main__":

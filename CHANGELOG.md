@@ -13,6 +13,13 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Behoben
+
+* Scheiterte das Öffnen am frisch angesteckten USB-Display (`[Errno 71]
+  Protocol error`), wartete der Dienst die volle, bis dahin gewachsene Pause ab
+  (z. B. 24 s). Der erste Fehlschlag an einem neu angesteckten Display wird jetzt
+  nach 3 s wiederholt.
+
 ## [1.15.2] - 2026-12-08
 
 ### Behoben
