@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.15.4] - 2026-12-08
+
 ### Behoben
 
 * Wurde das USB-Display genau während des Verbindens abgezogen, wartete der
