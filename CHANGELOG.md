@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-08
+
 ### Behoben
 
 * Kam nach dem Anstecken des Displays keine Kennung (etwa weil der CH340 beim
