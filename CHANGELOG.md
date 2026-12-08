@@ -13,6 +13,12 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Behoben
+
+* Wurde das USB-Display genau während des Verbindens abgezogen, wartete der
+  Dienst die volle Pause ab (bis 60 s), ohne auf das Wiederanstecken zu achten.
+  Jetzt beendet Neuanstecken die Pause auch in diesem Fall.
+
 ## [1.15.3] - 2026-12-08
 
 ### Behoben

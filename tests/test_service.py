@@ -59,6 +59,12 @@ class ReconnectTest(unittest.TestCase):
                 raise StopLoop
 
         display._session = session
+
+        async def wait_or_replug(seconds, node):
+            # hier geht es nur um die Laenge der Pause, nicht ums Neuanstecken
+            await sleep(seconds)
+
+        display._wait_or_replug = wait_or_replug
         with mock.patch.object(service.asyncio, "sleep", sleep), \
                 mock.patch.object(service.time, "monotonic", lambda: clock[0]), \
                 mock.patch.object(service.LOGGER, "warning"):
@@ -197,6 +203,14 @@ class ReplugAfterLostSessionTest(unittest.TestCase):
         delays = self.run_display(outcomes, [node])
         # erster Fehlschlag am Knoten 3 s, danach 6 und 12 s
         self.assertEqual(sum(delays), 3.0 + 6.0 + 12.0)
+
+    def test_display_plugged_in_after_vanishing_during_connect(self):
+        new = ("tty", 2, 2)
+        # Port verschwindet beim Verbinden (abgesteckt): Knoten fehlt beim
+        # Fehlschlag. Die dritte Pause (12 s) endet, sobald er wieder da ist.
+        outcomes = [LinkError("Lesefehler")] * 3
+        delays = self.run_display(outcomes, [None] * 6 + [new])
+        self.assertEqual(sum(delays), 3.0 + 6.0 + 3.0)
 
 
 if __name__ == "__main__":

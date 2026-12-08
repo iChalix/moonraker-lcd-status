@@ -72,6 +72,9 @@ class Display:
         while True:
             delay = RECONNECT_DELAY
             started = None
+            #: waehrend der Pause auf Neuanstecken achten; ``watch`` ist der Knoten
+            #: beim Fehlschlag, ``None`` wenn der Port da schon fehlte
+            watching = False
             watch = None
             #: Geraeteknoten der laufenden Sitzung
             session_node = None
@@ -88,6 +91,7 @@ class Display:
             except WrongDevice as exc:
                 self._note(str(exc))
                 delay = self._config.serial.wrong_device_delay
+                watching = True
                 watch = self.link.signature()
                 if watch is not None and watch != failed_node:
                     # Erster Fehlschlag an diesem Geraeteknoten: Direkt nach dem
@@ -104,6 +108,7 @@ class Display:
                     failures = 0
                 delay = self.retry_delay(failures)
                 failures += 1
+                watching = True
                 # Wird das Display ab- und wieder angesteckt, nicht die ganze
                 # Pause abwarten: Ein neuer Geraeteknoten ist ein frischer CH340,
                 # kein haengender, den man mit Oeffnungsversuchen nur stoeren wuerde.
@@ -126,7 +131,9 @@ class Display:
             if delay is None:
                 await self._hold_while_printing()
                 delay = RECONNECT_DELAY
-            if watch is not None:
+            if watching and not self.link.network:
+                # auch wenn der Port beim Fehlschlag schon fehlte (abgesteckt
+                # waehrend des Verbindens): Neuanstecken beendet die Pause
                 await self._wait_or_replug(delay, watch)
             else:
                 await asyncio.sleep(delay)
@@ -134,9 +141,10 @@ class Display:
     async def _wait_or_replug(self, seconds: float, node) -> None:
         """Bis zu ``seconds`` warten, frueher weiter, sobald sich der Arduino neu anmeldet.
 
-        ``node`` ist das Kennzeichen des Geraeteknotens beim Fehlschlag. Ein neues
-        Kennzeichen heisst: abgesteckt und wieder angesteckt, oder der Treiber
-        wurde neu gebunden. Nur ein Blick ins Dateisystem, ohne USB-Verkehr.
+        ``node`` ist das Kennzeichen des Geraeteknotens beim Fehlschlag, ``None``
+        wenn der Port da schon fehlte. Ein neues Kennzeichen heisst: abgesteckt
+        und wieder angesteckt, oder der Treiber wurde neu gebunden. Nur ein Blick
+        ins Dateisystem, ohne USB-Verkehr.
         """
         remaining = seconds
         while remaining > 0:
