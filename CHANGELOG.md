@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.15.2] - 2026-12-08
+
 ### Behoben
 
 * Wurde das USB-Display mehrmals kurz hintereinander ab- und wieder angesteckt,
