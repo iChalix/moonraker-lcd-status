@@ -21,7 +21,8 @@
 #     drei Groessen).
 #   - Netzteilkabel seitlich durch ein Loch, innen mit Kabelbinder an einer Bruecke
 #     im Boden gesichert.
-#   - Deckel mit 4x M3 in Gewindeeinsaetze (Loch 4,0 mm) in den Ecken; Loecher fuer
+#   - Deckel mit 4x M3x8 Senkkopf (ISO 10642/DIN 7991) in Gewindeeinsaetze (Loch
+#     4,0 mm) in den Ecken, Koepfe buendig versenkt; Loecher fuer
 #     die RGB-LED und fuer BOOT (Kopplungsfenster) und RST, mit einer Bueroklammer
 #     zu druecken.
 #   - Zwei Laschen mit 5,5-mm-Loch (M5 in Hammermutter am Profil 2020/3030 oder
@@ -75,7 +76,7 @@ PLUG_C = (12.0, 6.5, 25.0)             # USB-C-Stecker (Umspritzung)
 # ------------------------------------------------------------------ Gehaeuse
 WALL = 2.4
 FLOOR = 2.0
-LID = 2.4
+LID = 3.0                              # traegt die Senkkoepfe
 UNDER = 11.0 if HEADERS_DOWN else 3.0  # Platz unter der Platine
 TOP_GAP = 0.9                          # ueber dem hoechsten Bauteil
 END_OUT, SLOT, END_IN = 2.2, 2.2, 1.0  # Stirnwand: Aussenhaut, Schlitz, Innenhaut
@@ -92,6 +93,8 @@ PRESS_GAP = 0.2                        # Stempel bis Modul/USB-C (Board klappert
 BOSS_R = 4.25
 INSERT_D, INSERT_DEPTH = 4.0, 6.0      # M3-Gewindeeinsatz
 SCREW_D = 3.4
+SCREW_HEAD = 6.9                       # Senkung 90 Grad, Kopf M3 ISO 10642: 6,72 max
+SCREW_SINK = 0.2                       # Kopf so weit unter der Oberflaeche
 CABLE_D = 5.5                          # Loch fuer das Netzteilkabel (MESSEN)
 CABLE_X, CABLE_Z = 32.0, 6.0
 TIE = (10.0, 4.0, 1.6, 1.9)            # Kabelbinder-Bruecke: Laenge, Breite, Tunnelhoehe, Deck
@@ -229,6 +232,11 @@ def make_lid():
     assert mx0 < BOARD_L - 9.0
     for x, y in CORNERS:
         lid = lid.cut(cyl(SCREW_D / 2, V(x, y, TOP - 1), V(0, 0, 1), LID + 2))
+        cone_h = (SCREW_HEAD - SCREW_D) / 2
+        z_head = TOP + LID - SCREW_SINK
+        lid = lid.cut(Part.makeCone(SCREW_D / 2, SCREW_HEAD / 2, cone_h,
+                                    V(x, y, z_head - cone_h), V(0, 0, 1)))
+        lid = lid.cut(cyl(SCREW_HEAD / 2, V(x, y, z_head), V(0, 0, 1), SCREW_SINK + 1))
     lid = lid.cut(cyl(HOLE_LED / 2, V(LED[0], LED[1], TOP - 1), V(0, 0, 1), LID + 2))
     for name, (x, y) in BUTTONS.items():
         lid = lid.cut(cyl(HOLE_BUTTON / 2, V(x, y, TOP - 1), V(0, 0, 1), LID + 2))
@@ -407,6 +415,8 @@ def build(export=True):
         "laschen_abstand": round(ear_holes()[1] - ear_holes()[0], 1),
         "platine_z": (round(ZB, 2), round(ZT, 2)),
         "innen_hoehe": round(TOP, 2),
+        "unter_senkung": round(LID - SCREW_SINK - (SCREW_HEAD - SCREW_D) / 2, 2),
+        "m3x8_im_einsatz": round(8.0 - (LID - SCREW_SINK), 2),
         "buchse_y_z": (round(YS, 2), round(ZS, 2)),
         "buchsenplatte": tuple(round(v, 2) for v in plate_size()),
         "ueberhaenge_gehaeuse": overhangs(printed["gehaeuse"])[:6],

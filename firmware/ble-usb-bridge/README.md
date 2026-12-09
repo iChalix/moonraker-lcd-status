@@ -34,7 +34,7 @@ Pi ── BLE ──> ESP32-S3 ── USB (OTG) ──> Nano mit CH340
 
 In [`cad/ble_bruecke/`](../../cad/ble_bruecke) liegt ein Gehäuse für einen S3 mit
 **einer** USB-A-Einbaubuchse (Schnapp-Befestigung, 4 Drähte) für den Arduino.
-Strom kommt direkt vom 5-V-Netzteil des Druckers. Außenmaß 75 × 61 × 24 mm, mit
+Strom kommt direkt vom 5-V-Netzteil des Druckers. Außenmaß 75 × 61 × 25 mm, mit
 den Laschen 117 mm lang.
 
 | Datei | Anzahl | Hinweis |
@@ -45,7 +45,7 @@ den Laschen 117 mm lang.
 | `buchsenplatte.stl` | 1 | flach drucken; hält die Buchse, steckt von oben in der Stirnwand |
 | `ble_bruecke_montage.step` | – | alles zusammen mit Board, Buchse und Steckern zur Kontrolle |
 
-Material: 4 M3-Gewindeeinsätze (Loch 4,0 mm), 4× M3×8 für den Deckel, ein
+Material: 4 M3-Gewindeeinsätze (Loch 4,0 mm), 4× M3×8 Senkkopf (ISO 10642 / DIN 7991) für den Deckel, die Köpfe liegen versenkt, ein
 Kabelbinder (bis 3,6 mm breit). Befestigt wird über die zwei Laschen (Lochabstand
 101 mm): am Profil mit M5 in Hammermuttern oder den gedruckten Nutensteinen aus
 `cad/` (M5×8 bei 2020, M5×10 bei 3030), auf einer Platte mit Holzschraube und
