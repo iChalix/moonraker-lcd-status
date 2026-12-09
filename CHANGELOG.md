@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-09
+
 ### Neu
 
 * Firmware für eine BLE-USB-Brücke auf einem ESP32-S3
