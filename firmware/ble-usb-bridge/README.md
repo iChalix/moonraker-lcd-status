@@ -24,10 +24,73 @@ Pi ── BLE ──> ESP32-S3 ── USB (OTG) ──> Nano mit CH340
 - **Alternativ über die Stiftleiste:** D− = **GPIO19**, D+ = **GPIO20**, dazu 5V
   und GND – etwa ein aufgetrenntes USB-Kabel (weiß D−, grün D+, verdrillt
   lassen). OTG-Buchse und GPIO19/20 sind dieselben Leitungen, nur eines nutzen.
+  Das Gehäuse unten nutzt diesen Weg mit einer USB-A-Einbaubuchse.
 - **Hub (optional):** Arduinos an **Port 1** und **Port 2**. Welchen Port der
   S3 erkennt, steht beim Anstecken im Log (`neues Geraet 1a86:7523, ... Hub-Port 2`).
   Die Hub-Unterstützung von ESP-IDF ist noch experimentell; läuft es nicht
   stabil, bekommt jeder Arduino seinen eigenen S3 – gleiche Firmware.
+
+## Gehäuse
+
+In [`cad/ble_bruecke/`](../../cad/ble_bruecke) liegt ein Gehäuse für einen S3 mit
+**einer** USB-A-Einbaubuchse (Schnapp-Befestigung, 4 Drähte) für den Arduino.
+Strom kommt direkt vom 5-V-Netzteil des Druckers. Außenmaß 75 × 61 × 24 mm, mit
+den Laschen 117 mm lang.
+
+| Datei | Anzahl | Hinweis |
+|---|---|---|
+| `buchsenplatte_probe.stl` | 1 | **zuerst** drucken: drei Ausschnitte (−0,4 / ±0 / +0,4 mm) für die Buchse |
+| `gehaeuse.stl` | 1 | Boden aufs Druckbett, ohne Stützen |
+| `deckel.stl` | 1 | Oberseite aufs Druckbett, ohne Stützen |
+| `buchsenplatte.stl` | 1 | flach drucken; hält die Buchse, steckt von oben in der Stirnwand |
+| `ble_bruecke_montage.step` | – | alles zusammen mit Board, Buchse und Steckern zur Kontrolle |
+
+Material: 4 M3-Gewindeeinsätze (Loch 4,0 mm), 4× M3×8 für den Deckel, ein
+Kabelbinder (bis 3,6 mm breit). Befestigt wird über die zwei Laschen (Lochabstand
+101 mm): am Profil mit M5 in Hammermuttern oder den gedruckten Nutensteinen aus
+`cad/` (M5×8 bei 2020, M5×10 bei 3030), auf einer Platte mit Holzschraube und
+Scheibe.
+
+**Antenne:** Die Seite gegenüber den USB-Anschlüssen ist die Antenne. Sie sollte
+nicht direkt auf Metall (Profil, Netzteil) liegen und am besten ins Freie zeigen.
+
+**Verdrahtung** (alle Stifte am USB-Ende des Boards):
+
+| von | nach |
+|---|---|
+| Netzteil +5 V | Stift **5Vin** (Reihe mit 3V3, 2. von der USB-Seite) **und** rotes Kabel der Buchse |
+| Netzteil GND | Stift **GND** daneben (1. von der USB-Seite) **und** schwarzes Kabel der Buchse |
+| Buchse D− (weiß) | **GPIO19** (Reihe mit TX/RX, 3. von der USB-Seite) |
+| Buchse D+ (blau, sonst grün) | **GPIO20** (4. von der USB-Seite) |
+
+Die Buchse bekommt ihre 5 V direkt vom Netzteil, nicht über das Board. Die
+Lötbrücke IN-OUT bleibt deshalb **offen**, und an die OTG-USB-C-Buchse kommt nichts:
+Sie hängt an denselben Leitungen wie GPIO19/20. Die Farben der Buchsenkabel vorher
+mit dem Durchgangsprüfer bestätigen. Sind D+ und D− vertauscht, erkennt der S3 den
+Arduino nur nicht, kaputt geht nichts.
+
+**Zusammenbau:**
+
+1. Die Probe drucken und die Buchse einschnappen lassen. Den Ausschnitt, der
+   stramm sitzt, oben im Skript unter `BUCHSE_AUSSCHNITT` eintragen und neu
+   erzeugen, falls es nicht der mittlere (±0) ist.
+2. Gewindeeinsätze in die vier Ecken setzen.
+3. Die Buchse in die Buchsenplatte schnappen und die Platte von oben in den
+   Schlitz der Stirnwand schieben.
+4. Das Netzteilkabel durch das Seitenloch führen und mit dem Kabelbinder an der
+   Brücke im Boden sichern. Die Drähte wie oben anlöten.
+5. Das Board mit den USB-C-Buchsen voran auf die Rippen legen. Die USB-C-Buchse für
+   die UART ist danach von außen erreichbar (Flashen ohne Öffnen).
+6. Den Deckel aufschrauben. Er drückt das Board auf die Rippen. Durch die Löcher
+   sieht man die RGB-LED, „B“ (BOOT, Kopplungsfenster) und „R“ (RST) drückt man
+   mit einer Büroklammer.
+
+Die Maße des Boards stammen aus der Händlerzeichnung, die der Buchse aus der
+Produktbeschreibung. Alles Unsichere steht oben in
+[`cad/ble_bruecke_gehaeuse.py`](../../cad/ble_bruecke_gehaeuse.py) mit „MESSEN“
+markiert. Sind die Stiftleisten nach oben oder gar nicht angelötet,
+`HEADERS_DOWN = False` setzen: Die Rippen werden niedriger, das Gehäuse wegen der
+Buchse aber kaum flacher.
 
 ## Bauen und flashen
 

@@ -13,6 +13,14 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* Gehäuse für die BLE-USB-Brücke (`cad/ble_bruecke/`, Skript
+  `cad/ble_bruecke_gehaeuse.py`): ESP32-S3-DevKitC-1 mit einer USB-A-Einbaubuchse
+  in einer austauschbaren Buchsenplatte, Strom direkt vom 5-V-Netzteil, Laschen
+  für Profil oder Platte. Bau und Verdrahtung in
+  [firmware/ble-usb-bridge/README.md](firmware/ble-usb-bridge/README.md#gehäuse).
+
 ## [1.16.0] - 2026-12-09
 
 ### Neu

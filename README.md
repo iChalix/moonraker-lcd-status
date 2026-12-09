@@ -313,6 +313,13 @@ im Skript erhöhen. Mit `BAR_THREAD = False` bekommt die Schiene stattdessen
 Kernlöcher (4,2 mm), in die die Schraube ihr Gewinde selbst schneidet, mit
 `BAR_NUTS = True` Taschen für M5-Sechskantmuttern.
 
+### Gehäuse für die BLE-USB-Brücke
+
+Für den ESP32-S3 der [BLE-USB-Brücke](#bluetooth-über-die-ble-usb-brücke-esp32-s3)
+mit einer USB-A-Einbaubuchse liegt ein Gehäuse in
+[`cad/ble_bruecke/`](cad/ble_bruecke). Bau und Verdrahtung stehen in
+[firmware/ble-usb-bridge/README.md](firmware/ble-usb-bridge/README.md#gehäuse).
+
 ## Sketch aufspielen
 
 [`arduino/MoonrakerLcdStatus`](arduino/MoonrakerLcdStatus/MoonrakerLcdStatus.ino)
