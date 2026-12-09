@@ -1,0 +1,70 @@
+/*
+ * BLE-USB-Bruecke: gemeinsame Schnittstellen der Firmware-Teile.
+ *
+ * Jeder Arduino (CH34x am USB-Host des S3) bekommt einen "Slot". Pro Slot
+ * tritt die Bruecke unter einer eigenen BLE-Adresse auf, so dass jeder Dienst
+ * am Pi seine eigene Verbindung hat.
+ *
+ *   Slot 0: Arduino direkt am S3 oder am Hub-Port 1
+ *   Slot 1: Arduino am Hub-Port 2
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "esp_err.h"
+
+#define BRIDGE_SLOTS 2
+
+/* ---- USB-Seite (usb_side.c) ---- */
+
+void usb_side_start(void);
+
+/** Haengt an diesem Slot gerade ein geoeffneter Arduino? */
+bool usb_slot_present(int slot);
+
+/** Daten zum Arduino; puffert, blockiert nicht. Ohne Arduino verworfen. */
+void usb_slot_write(int slot, const uint8_t *data, size_t len);
+
+/** Baudrate merken und, falls verbunden, sofort setzen. */
+esp_err_t usb_slot_set_baud(int slot, uint32_t baud);
+
+/** DTR/RTS setzen (true = aktiv). Aktives DTR setzt einen Nano zurueck. */
+esp_err_t usb_slot_set_lines(int slot, bool dtr, bool rts);
+
+/** Nano zuruecksetzen: DTR kurz aktiv (asynchron). */
+void usb_slot_reset(int slot);
+
+/** Zustand als Text, z. B. "usb=1 baud=57600 vid=1a86 pid=7523". */
+void usb_slot_describe(int slot, char *buf, size_t len);
+
+/* ---- BLE-Seite (ble_side.c) ---- */
+
+void ble_side_start(void);
+
+/** Ist ein Pi mit der BLE-Identitaet dieses Slots verbunden? */
+bool ble_slot_connected(int slot);
+
+/** Vom USB-Empfang aufgerufen: Daten an den verbundenen Pi weiterreichen. */
+void ble_side_from_usb(int slot, const uint8_t *data, size_t len);
+
+/** Vom USB-Teil aufgerufen, wenn ein Arduino kommt oder geht. */
+void ble_side_usb_changed(int slot);
+
+/** Alle Kopplungen loeschen (langer Druck auf BOOT). */
+void ble_side_forget_bonds(void);
+
+/** Duerfen sich gerade neue Geraete koppeln? */
+bool ble_side_pairing_allowed(void);
+
+/* ---- Status-LED und BOOT-Taste (status.c) ---- */
+
+void status_start(void);
+
+/** Zustand hat sich geaendert, LED neu setzen. */
+void status_changed(void);
+
+/** Laeuft gerade das Kopplungsfenster (kurzer Druck auf BOOT)? */
+bool status_pairing_window(void);

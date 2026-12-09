@@ -13,3 +13,9 @@ moonraker-lcd-env/
 # ESP8266-Build (scripts/esp.sh)
 arduino/MoonrakerLcdWifi/build/
 .esp-venv/
+
+# ESP32-S3-Bruecke (scripts/bridge.sh)
+firmware/ble-usb-bridge/build/
+firmware/ble-usb-bridge/managed_components/
+firmware/ble-usb-bridge/sdkconfig
+firmware/ble-usb-bridge/sdkconfig.old

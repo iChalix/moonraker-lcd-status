@@ -1,0 +1,21 @@
+menu "BLE-USB-Bruecke"
+
+    config BRIDGE_DEFAULT_BAUD
+        int "Baudrate zum Arduino, bis der Pi eine andere setzt"
+        default 57600
+
+    config BRIDGE_LED_GPIO
+        int "GPIO der eingebauten RGB-LED (WS2812), -1 = keine"
+        default 48
+        help
+            DevKitC-1 v1.0 und die meisten Nachbauten: 48, DevKitC-1 v1.1: 38.
+
+    config BRIDGE_BUTTON_GPIO
+        int "GPIO der BOOT-Taste"
+        default 0
+
+    config BRIDGE_PAIRING_WINDOW_S
+        int "Kopplungsfenster nach kurzem Druck auf BOOT (Sekunden)"
+        default 120
+
+endmenu
