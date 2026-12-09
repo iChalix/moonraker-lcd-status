@@ -333,6 +333,7 @@ class StopLoop(Exception):
 class HoldLink:
     network = False
     connected = False
+    ble = False
 
     def __init__(self, signatures):
         self.signatures = list(signatures)

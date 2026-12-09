@@ -6,6 +6,7 @@ import configparser
 import os
 from dataclasses import dataclass, field
 
+from . import ble_port
 from .i18n import LANGUAGES
 from .screen import CHARSETS
 
@@ -82,6 +83,14 @@ class SerialConfig:
     def listen(self):
         """``(Adresse, Port)`` bei einem Netzwerk-Display, sonst ``None``."""
         return parse_listen(self.port)
+
+    @property
+    def ble(self):
+        """Adresse der BLE-USB-Bruecke bei ``ble://...``, sonst ``None``."""
+        try:
+            return ble_port.parse_address(self.port)
+        except ValueError as exc:
+            raise ConfigError("[serial] port: %s" % exc) from None
 
 
 @dataclass
@@ -229,6 +238,8 @@ class Config:
             "Konfiguration: %s" % self.source,
             "  Moonraker : %s" % self.moonraker.url,
             ("  Netzwerk  : wartet auf das Display an %s:%d" % self.serial.listen) if self.serial.listen
+            else ("  Bluetooth : BLE-USB-Bruecke %s @ %d Baud" % (self.serial.ble, self.serial.baudrate))
+            if self.serial.ble
             else "  Serial    : %s @ %d Baud" % (self.serial.port or "<nicht gesetzt>", self.serial.baudrate),
             "  Sprache   : %s (Zeichensatz %s)" % (self.display.language, self.display.charset),
             "  Seiten    : %s" % ", ".join(self.display.pages),
@@ -504,5 +515,6 @@ def validate(cfg: Config) -> None:
     if cfg.warnings.retransmits < 0:
         raise ConfigError("[warnings] retransmits darf nicht negativ sein (0 = aus)")
     cfg.serial.listen  # prueft listen://-Adressen
+    cfg.serial.ble  # prueft ble://-Adressen
     if cfg.moonraker.reconnect_min <= 0 or cfg.moonraker.connect_timeout <= 0:
         raise ConfigError("[moonraker] Zeiten muessen > 0 sein")

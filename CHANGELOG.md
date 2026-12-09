@@ -13,6 +13,21 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* Firmware für eine BLE-USB-Brücke auf einem ESP32-S3
+  ([firmware/ble-usb-bridge](firmware/ble-usb-bridge/README.md)): Der Arduino
+  hängt per USB am S3 statt am Pi, der S3 spricht mit dem Pi per Bluetooth Low
+  Energy. Bis zu zwei Arduinos an einem S3 über einen Hub, Kopplung nur über die
+  BOOT-Taste. Bauen und flashen mit `scripts/bridge.sh`.
+* `port = ble://AA:BB:CC:DD:EE:FF`: Das Display hängt an der BLE-USB-Brücke.
+  Der Dienst setzt die Baudrate an der Brücke, erkennt einen dort abgezogenen
+  Arduino und verbindet neu, sobald er wieder steckt. Nach einem Fehler wartet
+  er nicht bis zum Druckende, denn ein BLE-Versuch berührt den USB des Pi
+  nicht. Braucht das Python-Paket `bleak` (installiert `install.sh` mit, nicht
+  aber das Update über Moonraker).
+* `moonraker_lcd ble-scan` listet die Brücken in Reichweite mit ihrer Adresse.
+
 ## [1.15.4] - 2026-12-08
 
 ### Behoben

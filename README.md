@@ -530,6 +530,23 @@ hell). Mit einem Drucker verbunden gilt das nicht, dort entscheidet der Dienst.
 Die Suche ist ein UDP-Broadcast. ESP und Pis müssen deshalb im selben Netz
 liegen; aus einem getrennten Gäste- oder IoT-WLAN findet der ESP die Drucker nicht.
 
+## Bluetooth über die BLE-USB-Brücke (ESP32-S3)
+
+Statt am USB des Pi kann der Display-Nano per USB an einem ESP32-S3 stecken, der
+per Bluetooth Low Energy mit dem Pi spricht. Am Pi hängt dann kein Kabel zum
+Arduino, und ein zickender CH340 betrifft nur den S3. Ein S3 kann über einen Hub
+auch Display- und NeoPixel-Nano zugleich bedienen.
+
+```ini
+[serial]
+port = ble://C3:5A:12:34:56:79
+```
+
+Firmware, Kopplung und Einrichtung am Pi stehen in
+[firmware/ble-usb-bridge/README.md](firmware/ble-usb-bridge/README.md). Die
+Adressen in Reichweite zeigt
+`~/moonraker-lcd-env/bin/python -m moonraker_lcd ble-scan` im Projektordner.
+
 ## Bedienung
 
 | Eingabe | Auf den Seiten | Im Menü |

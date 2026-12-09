@@ -2,7 +2,9 @@
 
 Seriell (USB) oder ueber das Netz: Bei ``port = listen://...`` wartet der Dienst
 auf eine TCP-Verbindung von einem ESP8266, der LCD und Drehgeber selbst steuert
-(arduino/MoonrakerLcdWifi). Protokoll und Quittungen sind dieselben.
+(arduino/MoonrakerLcdWifi). Bei ``port = ble://AA:BB:...`` steckt der Arduino an
+einer ESP32-S3-Bruecke, die per Bluetooth angebunden ist (siehe ble_port.py).
+Protokoll und Quittungen sind dieselben.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import os
 import socket
 import time
 
-from . import protocol
+from . import ble_port, protocol
 from .config import SerialConfig
 
 LOGGER = logging.getLogger(__name__)
@@ -29,7 +31,7 @@ except ImportError:  # pragma: no cover
     termios = None
 
 ACK_TIMEOUT = 0.5
-#: WLAN hat mehr Laufzeit-Schwankung als USB
+#: WLAN und Bluetooth haben mehr Laufzeit-Schwankung als USB
 NET_ACK_TIMEOUT = 1.5
 ATTEMPTS = 3
 #: an den ESP: Verbindung beenden und die Druckerauswahl zeigen (nur uebers Netz)
@@ -123,6 +125,7 @@ class LcdLink:
         self.was_reset = False
         self._rejected: set = set()
         self._listen = config.listen
+        self._ble = config.ble
         self._server = None
         self._accept_task = None
         self._waiter = None
@@ -133,6 +136,11 @@ class LcdLink:
     @property
     def network(self) -> bool:
         return self._listen is not None
+
+    @property
+    def ble(self) -> bool:
+        """Der Arduino haengt an der BLE-USB-Bruecke."""
+        return self._ble is not None
 
     @property
     def busy(self) -> bool:
@@ -168,7 +176,7 @@ class LcdLink:
 
         Nur ein Blick ins Dateisystem, ohne USB-Verkehr. ``None``: Port fehlt.
         """
-        if self.network or not self._config.port:
+        if self.network or self.ble or not self._config.port:
             return None
         try:
             target = os.path.realpath(self._config.port)
@@ -259,6 +267,8 @@ class LcdLink:
             conn, addr = await self._accept()
             self.peer = addr[0]
             self._serial = _NetPort(conn)
+        elif self.ble:
+            self._serial = await self._open_ble()
         else:
             if pyserial is None:  # pragma: no cover
                 raise SerialUnavailable("Python-Paket 'pyserial' fehlt - bitte 'pip install pyserial'")
@@ -275,6 +285,18 @@ class LcdLink:
         except BaseException:
             await self.close()
             raise
+
+    async def _open_ble(self):
+        port = ble_port.BlePort(self._ble, self._config.baudrate)
+        try:
+            await port.open()
+        except ble_port.BleUnavailable as exc:
+            raise SerialUnavailable(str(exc)) from exc
+        except ble_port.NoUsbDevice as exc:
+            raise PortMissing(str(exc)) from exc
+        except ble_port.BleError as exc:
+            raise LinkError(str(exc)) from exc
+        return port
 
     async def _handshake(self) -> protocol.Ident:
         # (warten, danach fragen). Nach einem Reset meldet sich der Arduino nach
@@ -321,7 +343,10 @@ class LcdLink:
         except _PORT_ERRORS + (ValueError,):
             pass
         try:
-            await loop.run_in_executor(None, port.close)
+            if isinstance(port, ble_port.BlePort):
+                await port.aclose()
+            else:
+                await loop.run_in_executor(None, port.close)
         except Exception:  # noqa: BLE001
             pass
 
@@ -349,7 +374,7 @@ class LcdLink:
             await self._write(data)
             try:
                 reply = await asyncio.wait_for(
-                    self._ack_future, NET_ACK_TIMEOUT if self.network else ACK_TIMEOUT
+                    self._ack_future, NET_ACK_TIMEOUT if self.network or self.ble else ACK_TIMEOUT
                 )
             except asyncio.TimeoutError:
                 reply = b""
@@ -377,7 +402,7 @@ class LcdLink:
         try:
             chunk = port.read(256)
             if not chunk:
-                raise OSError("Geraet getrennt")
+                raise OSError(getattr(port, "lost_reason", "") or "Geraet getrennt")
         except _PORT_ERRORS as exc:
             self._fail("Lesefehler: %s" % exc)
             return

@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("config", help="Konfiguration pruefen und anzeigen")
     sub.add_parser("ports", help="serielle Schnittstellen auflisten (oeffnet nichts)")
     sub.add_parser("identify", help="am konfigurierten Port nach dem Display-Arduino fragen")
+    sub.add_parser("ble-scan", help="BLE-USB-Bruecken in Reichweite suchen (fuer port = ble://...)")
     pages = sub.add_parser("pages", help="alle Seiten einmal im Terminal zeigen")
     pages.add_argument("--size", default="20x4", help="Displaygroesse (Standard 20x4)")
     sim = sub.add_parser("simulate", help="Scheindrucker auf dem Display oder im Terminal")
@@ -95,6 +96,25 @@ def cmd_ports(args, config) -> int:
             "\nACHTUNG: %d CH340-Adapter. Sie haben keine Seriennummer und teilen sich einen\n"
             "by-id-Namen - fuer jeden davon /dev/serial/by-path/ eintragen." % len(adapters)
         )
+    return 0
+
+
+def cmd_ble_scan(args, config) -> int:
+    from . import ble_port
+
+    try:
+        bridges = asyncio.run(ble_port.scan())
+    except ble_port.BleUnavailable as exc:
+        raise SerialUnavailable(str(exc)) from exc
+    except ble_port.BleError as exc:
+        print("Fehler: %s" % exc, file=sys.stderr)
+        return 1
+    if not bridges:
+        print("Keine BLE-USB-Bruecke gefunden (Bluetooth an? Bruecke in Reichweite?)")
+        return 1
+    print("BLE-USB-Bruecken (Slot 1 = Hub-Port 1 oder direkt, Slot 2 = Hub-Port 2):")
+    for address, name, rssi in bridges:
+        print("  port = ble://%s   %-20s %s dBm" % (address, name, rssi))
     return 0
 
 
@@ -176,7 +196,7 @@ def cmd_simulate(args, config) -> int:
 
 COMMANDS = {
     "run": cmd_run, "config": cmd_config, "ports": cmd_ports, "identify": cmd_identify,
-    "pages": cmd_pages, "simulate": cmd_simulate,
+    "pages": cmd_pages, "simulate": cmd_simulate, "ble-scan": cmd_ble_scan,
 }
 
 

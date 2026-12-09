@@ -15,6 +15,7 @@ class FakeLink:
     """Liefert nacheinander die vorgegebenen Ergebnisse von ``connect``."""
 
     network = False
+    ble = False
 
     def __init__(self, outcomes, nodes=(None,)):
         self.outcomes = list(outcomes)

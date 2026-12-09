@@ -124,7 +124,8 @@ class Display:
                 if self.link.network:
                     # das Warten auf die naechste Verbindung kostet nichts
                     delay = 0.2
-                elif self._printing():
+                elif self._printing() and not self.link.ble:
+                    # an der BLE-Bruecke stoert ein Versuch den USB des Pi nicht
                     delay = None
             finally:
                 await self._shutdown_session()
