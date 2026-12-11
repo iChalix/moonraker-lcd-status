@@ -26,6 +26,16 @@ engine() {
     fi
 }
 
+# Manche Nachbau-Boards (ARCELI N16R8) haben einen XMC-Flash mit der ID 20 70 18
+# (XM25QH128A). Der Bootloader von ESP-IDF 5.5 kennt von XMC nur die Typen
+# 40/41/50, faehrt fuer alle anderen die XMC-Startsequenz und bricht danach mit
+# "XMC flash startup fail" ab - auch mit abgeschalteter XMC-Unterstuetzung.
+# Der Flash selbst laeuft einwandfrei, also den Typ 70 im Container als gueltig
+# eintragen, bevor idf.py den Bootloader baut.
+XMC_FIX='f=/opt/esp/idf/components/bootloader_support/bootloader_flash/src/bootloader_flash.c
+grep -q "mfid == 0x70" "$f" || sed -i "s/^    if (mfid == 0x40) {\$/    if (mfid == 0x70 \&\& cpid >= 0x15 \&\& cpid <= 0x19) {\n        matched = true;  \/\/ XM25QHxxA\n    } else if (mfid == 0x40) {/" "$f"
+grep -q "mfid == 0x70" "$f" || { echo "XMC-Patch nicht anwendbar" >&2; exit 1; }'
+
 idf() {
     local tty=()
     [ -t 0 ] && tty=(-it)
@@ -33,7 +43,8 @@ idf() {
         -v "${PROJECT}:/project" -w /project \
         -e IDF_TARGET=esp32s3 \
         -e IDF_COMPONENT_CACHE_PATH=/project/build/.component-cache \
-        "$IMAGE" idf.py "$@"
+        "$IMAGE" bash -c "${XMC_FIX}"'
+exec idf.py "$@"' idf "$@"
 }
 
 find_port() {

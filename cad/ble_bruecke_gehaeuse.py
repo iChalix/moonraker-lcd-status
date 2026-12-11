@@ -29,9 +29,9 @@
 #     Holzschraube mit Scheibe auf einer Platte). Die Antenne nicht direkt ueber
 #     Metall (Profil, Netzteil) legen: Die Antennenseite zeigt am besten ins Freie.
 #
-# MESSEN, sobald die Teile da sind: Board (BOARD_*, USBC_*, BUTTONS, LED), Hoehe
-# der Bauteile (ABOVE), Stiftleisten (HEADERS_DOWN) und die Buchse (BUCHSE_*).
-# Die Board-Masse stammen aus der Zeichnung des Haendlers.
+# MESSEN, sobald die Teile da sind: Ueberstand der USB-C-Buchsen (USBC_OUT) und
+# die Buchse (BUCHSE_*). Die Board-Masse stammen aus der Zeichnung des Haendlers;
+# LED, BUTTONS, ABOVE und HEADERS_DOWN sind mit Fotos des Boards abgeglichen.
 #
 # Ausfuehren in FreeCAD (Python-Konsole):
 #   p = "/pfad/zu/cad/ble_bruecke_gehaeuse.py"; exec(open(p).read(), {"__file__": p, "__name__": "__main__"})
@@ -58,9 +58,8 @@ USBC_Y = (8.64, 19.44)                 # Mitte der beiden USB-C-Buchsen
 USBC_W, USBC_H, USBC_OUT, USBC_L = 8.94, 3.26, 0.8, 7.3   # Breite, Hoehe, Ueberstand, Laenge
 BUTTONS = {"BOOT": (28.2, 8.94), "RST": (33.4, 8.94)}
 BUTTON_W, BUTTON_H = 3.6, 2.0
-LED = (18.1, 14.5)                     # RGB-LED
-CAP = (18.1, 19.1, 2.6, 6.0)           # runder Kondensator: x, y, Radius, Hoehe
-ABOVE = 6.0                            # hoechstes Bauteil ueber der Platine
+LED = (18.0, 18.6)                     # RGB-LED (5050), aus Foto des ARCELI-Boards
+ABOVE = 4.0                            # hoechstes Bauteil ueber der Platine (USB-C 3,3)
 HEADERS_DOWN = True                    # Stiftleisten nach unten angeloetet
 PIN_DOWN = 8.5                         # Stiftleiste unter der Platine (Kunststoff 2,5 + Stift)
 PIN_UP = 3.0                           # Stiftenden ueber der Platine
@@ -128,7 +127,9 @@ YS = USBC_OPEN_Y[0] - 1.5 - SLOT_HALF  # Mitte der Buchse
 Y_IN0 = YS - SLOT_HALF
 Y_OUT0 = Y_IN0 - WALL
 ZS = WIN_H / 2 + 0.5                    # Mitte der Buchse ueber dem Boden
-TOP = max(ZT + ABOVE + TOP_GAP, ZS + WIN_H / 2 + 2.0)   # Oberkante der Waende
+TOP = max(ZT + ABOVE + TOP_GAP,          # Oberkante der Waende: Bauteile,
+          ZS + WIN_H / 2 + 2.0,            # USB-A-Buchse,
+          USBC_OPEN_Z[1] + 1.0)            # Oeffnung fuer den USB-C-Stecker
 Y_MID = (Y_IN0 + Y_IN1) / 2
 CORNERS = [(X_OUT0, Y_OUT0), (X_OUT0, Y_OUT1), (X_OUT1, Y_OUT0), (X_OUT1, Y_OUT1)]
 assert USBC_OPEN_Z[1] < TOP - 0.8, "USB-C-Oeffnung zu hoch"
@@ -305,7 +306,6 @@ def dummies():
     d["Stiftleisten"] = fuse(rows)
     d["Taster"] = fuse([box(x - BUTTON_W / 2, x + BUTTON_W / 2, y - BUTTON_W / 2, y + BUTTON_W / 2,
                             ZT, ZT + BUTTON_H) for x, y in BUTTONS.values()])
-    d["Kondensator"] = cyl(CAP[2], V(CAP[0], CAP[1], ZT), V(0, 0, 1), CAP[3])
     xf = X_SLOT0 + (SLOT - PLATE_T) / 2        # Aussenseite der Platte
     d["Buchse"] = fuse([box(xf - FL_T, xf, YS - FL_W / 2, YS + FL_W / 2, ZS - FL_H / 2, ZS + FL_H / 2),
                         box(xf, xf + BD_L, YS - BD_W / 2, YS + BD_W / 2, ZS - BD_H / 2, ZS + BD_H / 2)])

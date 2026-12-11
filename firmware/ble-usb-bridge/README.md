@@ -17,6 +17,9 @@ Pi ── BLE ──> ESP32-S3 ── USB (OTG) ──> Nano mit CH340
 - **Board:** ESP32-S3-DevKitC-1 oder Nachbau mit zwei USB-C-Buchsen:
   - **„USB“/„USB&OTG“** – der USB-Host, hier kommt der Arduino dran (oder der Hub);
   - **„UART“/„USB To Serial“** (CH343) – zum Flashen und Mitlesen.
+  - Beim ARCELI-Nachbau steht das nur auf der Rückseite: **„USB“** ist die Buchse
+    auf der Seite von 5Vin/GND und der Lötbrücke IN-OUT, **„COM“** (UART) die
+    auf der Seite von GPIO19/20.
 - **5 V für den Arduino:** Der S3 muss an der OTG-Buchse 5 V ausgeben. Beim
   DevKitC-1 dazu die Lötbrücke **IN-OUT** neben der RGB-LED schließen und das
   Board über **5V/GND** an der Stiftleiste versorgen (Drucker-Netzteil über
@@ -34,7 +37,7 @@ Pi ── BLE ──> ESP32-S3 ── USB (OTG) ──> Nano mit CH340
 
 In [`cad/ble_bruecke/`](../../cad/ble_bruecke) liegt ein Gehäuse für einen S3 mit
 **einer** USB-A-Einbaubuchse (Schnapp-Befestigung, 4 Drähte) für den Arduino.
-Strom kommt direkt vom 5-V-Netzteil des Druckers. Außenmaß 75 × 61 × 25 mm, mit
+Strom kommt direkt vom 5-V-Netzteil des Druckers. Außenmaß 75 × 61 × 24 mm, mit
 den Laschen 117 mm lang.
 
 | Datei | Anzahl | Hinweis |
@@ -112,6 +115,12 @@ Mal mehrere GB Download). `flash` und `monitor` brauchen den S3 an der
 (DevKitC-1 v1.1: GPIO38) oder eine andere Start-Baudrate stellt
 `scripts/bridge.sh menuconfig` unter „BLE-USB-Bruecke“ ein.
 
+Nachbau-Boards wie das ARCELI N16R8 haben teils einen XMC-Flash mit der ID
+`20 70 18`, den der Bootloader von ESP-IDF 5.5 nicht kennt (Endlos-Neustart mit
+„XMC flash startup fail“). `build` trägt ihn deshalb vor dem Bau im Container
+nach. Ein Bootloader, der vor diesem Patch gebaut wurde, muss neu gebaut und
+geflasht werden.
+
 Nach dem Start meldet die Brücke ihre Adressen:
 
 ```
@@ -141,18 +150,35 @@ einmal drücken schließt es), 5 s halten löscht alle Kopplungen.
 **Kopplung:** Daten fließen nur über eine verschlüsselte, gekoppelte Verbindung.
 Solange noch kein Gerät gekoppelt ist, darf sich jedes koppeln; danach nur im
 Kopplungsfenster. So kann niemand in Funkreichweite das LCD-Menü bedienen. Am
-Pi einmalig:
+Pi einmalig, in der interaktiven Sitzung von `bluetoothctl`:
 
 ```bash
 bluetoothctl
 ```
 
 ```
+pairable on
+agent NoInputNoOutput
+default-agent
 scan on
+scan off
 pair C3:5A:12:34:56:79
 trust C3:5A:12:34:56:79
+pairable off
 quit
 ```
+
+`scan on` laufen lassen, bis `BLE-Bruecke-…` mit der Adresse auftaucht, dann
+`scan off`. Erfolgreich war es, wenn `Bonded: yes` und `Pairing successful`
+kommen; `bluetoothctl info C3:5A:12:34:56:79` zeigt danach `Paired`, `Bonded`
+und `Trusted` mit `yes`.
+
+- Ohne `pairable on` fragt der Pi ohne Bonding an: Die Kopplung klappt, wird
+  aber nicht gespeichert.
+- Ohne den Agenten `NoInputNoOutput` lehnt der Pi die Kopplung selbst ab
+  (`AuthenticationFailed`, im `btmon` „Numeric comparison failed“), denn die
+  Brücke hat weder Anzeige noch Tastatur. Deshalb auch nicht `bluetoothctl pair`
+  als Einzelbefehl aufrufen.
 
 ## Am Raspberry Pi
 

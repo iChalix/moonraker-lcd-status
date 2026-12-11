@@ -21,6 +21,19 @@ Release einen datierten Abschnitt.
   für Profil oder Platte. Bau und Verdrahtung in
   [firmware/ble-usb-bridge/README.md](firmware/ble-usb-bridge/README.md#gehäuse).
 
+### Behoben
+
+* BLE-USB-Brücke: Auf Nachbau-Boards mit dem XMC-Flash `20 70 18` (z. B.
+  ARCELI N16R8) startete die Firmware nicht, der Bootloader brach mit „XMC flash
+  startup fail“ ab und startete endlos neu. `scripts/bridge.sh build` trägt den
+  Chip jetzt vor dem Bau im ESP-IDF-Container als gültig ein.
+* `port = ble://...`: Unter BlueZ meldete bleak die MTU nicht, die Daten gingen
+  deshalb in 20-Byte-Stücken hinaus und jede Verbindung schrieb eine Warnung ins
+  Log. Jetzt wird die MTU abgefragt (bis 244 Byte pro Paket).
+* Kopplungsanleitung der BLE-USB-Brücke: `pairable on` und der Agent
+  `NoInputNoOutput` fehlten. Ohne sie lehnt der Pi die Kopplung ab oder
+  speichert sie nicht.
+
 ## [1.16.0] - 2026-12-09
 
 ### Neu

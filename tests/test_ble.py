@@ -164,6 +164,36 @@ class BlePortTest(unittest.IsolatedAsyncioTestCase):
         await port.drain()
         self.assertEqual([len(chunk) for chunk in bridge.rx], [244, 56])
 
+    async def test_mtu_is_acquired_like_bluez(self):
+        # bleak unter BlueZ: mtu_size ist 23 (mit Warnung), bis _acquire_mtu lief
+        bridge = FakeBridge(mtu=247, nano=False)
+        backend = mock.Mock(_mtu_size=None)
+
+        async def acquire():
+            backend._mtu_size = 247
+
+        backend._acquire_mtu = acquire
+        bridge._backend = backend
+        real_mtu = bridge.mtu_size
+        type(bridge).mtu_size = property(
+            lambda self: real_mtu if backend._mtu_size else 23)
+        try:
+            port = await self.open(bridge)
+            port.write(b"x" * 300)
+            await port.drain()
+        finally:
+            del type(bridge).mtu_size
+        self.assertEqual([len(chunk) for chunk in bridge.rx], [244, 56])
+
+    async def test_failing_mtu_query_falls_back_to_23(self):
+        bridge = FakeBridge(mtu=23, nano=False)
+        bridge._backend = mock.Mock(_mtu_size=None)
+        bridge._backend._acquire_mtu = mock.AsyncMock(side_effect=OSError("kaputt"))
+        port = await self.open(bridge)
+        port.write(b"x" * 30)
+        await port.drain()
+        self.assertEqual([len(chunk) for chunk in bridge.rx], [20, 10])
+
     async def test_received_bytes_are_readable(self):
         bridge = FakeBridge(nano=False)
         port = await self.open(bridge)
