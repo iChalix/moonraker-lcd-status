@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-11
+
 ### Geändert
 
 * **BLE-USB-Brücke: eine Verbindung für beide Slots.** Bluetooth LE erlaubt
