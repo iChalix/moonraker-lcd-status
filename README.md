@@ -542,7 +542,8 @@ liegen; aus einem getrennten Gäste- oder IoT-WLAN findet der ESP die Drucker ni
 Statt am USB des Pi kann der Display-Nano per USB an einem ESP32-S3 stecken, der
 per Bluetooth Low Energy mit dem Pi spricht. Am Pi hängt dann kein Kabel zum
 Arduino, und ein zickender CH340 betrifft nur den S3. Ein S3 kann über einen Hub
-auch Display- und NeoPixel-Nano zugleich bedienen.
+auch Display- und NeoPixel-Nano zugleich bedienen; der Nano an Hub-Port 2
+oder 4 ist dann Slot 2 (`port = ble://C3:5A:12:34:56:79/2`).
 
 ```ini
 [serial]

@@ -1,17 +1,24 @@
 /*
- * BLE-Seite: NimBLE als Peripherie, eine Identitaet (eigene Adresse) pro Slot.
+ * BLE-Seite: NimBLE als Peripherie, eine Verbindung zum Pi fuer alle Slots.
  *
- * Dienst nach dem Muster des Nordic UART Service (NUS), damit sich die
- * Bruecke auch mit Handy-Apps (nRF Connect, Serial Bluetooth Terminal)
- * pruefen laesst:
+ * Bluetooth LE erlaubt zwischen zwei Geraeten nur eine Verbindung. Darum
+ * bekommt jeder Slot eigene Merkmale im selben Dienst; am Pi nutzen der
+ * LCD- und der NeoPixel-Dienst dieselbe Verbindung, jeder seine Merkmale.
+ * Muster wie beim Nordic UART Service (NUS), Slot 1 hat dessen UUIDs, damit
+ * sich die Bruecke auch mit Handy-Apps (nRF Connect) pruefen laesst:
  *
  *   6E400001-B5A3-F393-E0A9-E50E24DCCA9E  Dienst
- *   6E400002-...  RX    Pi -> Arduino   (write, write without response)
- *   6E400003-...  TX    Arduino -> Pi   (notify)
- *   6E400010-...  CTRL  Steuerung       (read, write, notify; Text)
+ *   6E400002-...  RX    Slot 1: Pi -> Arduino   (write, write without response)
+ *   6E400003-...  TX    Slot 1: Arduino -> Pi   (notify)
+ *   6E400010-...  CTRL  Slot 1: Steuerung       (read, write, notify; Text)
+ *   6E400102-, 6E400103-, 6E400110-...  dasselbe fuer Slot 2
  *
- * CTRL lesen/Benachrichtigung: "usb=1 baud=57600 vid=1a86 pid=7523"
+ * CTRL lesen/Benachrichtigung: "usb=1 baud=57600 vid=1a86 pid=7523 port=3"
  * CTRL schreiben: "BAUD 57600", "DTR 0|1", "RTS 0|1", "RESET"
+ *
+ * Ein Slot gilt als verbunden, wenn die Verbindung verschluesselt ist und der
+ * Pi die Benachrichtigungen von TX eingeschaltet hat - erst dann laufen die
+ * Daten des Arduinos zum Pi.
  *
  * Schreiben verlangt eine verschluesselte (gekoppelte) Verbindung. Koppeln
  * darf sich ein Geraet nur, solange noch keines gekoppelt ist oder das
@@ -42,50 +49,44 @@ static const char *TAG = "ble";
 /* in NimBLE ohne Header, die ESP-IDF-Beispiele deklarieren sie genauso */
 void ble_store_config_init(void);
 
-/* 6E4000xx-B5A3-F393-E0A9-E50E24DCCA9E, Bytes in umgekehrter Reihenfolge */
-#define NUS_UUID(b12) \
+/* 6E40hhll-B5A3-F393-E0A9-E50E24DCCA9E, Bytes in umgekehrter Reihenfolge */
+#define NUS_UUID(hh, ll) \
     BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0, \
-                     0x93, 0xf3, 0xa3, 0xb5, (b12), 0x00, 0x40, 0x6e)
+                     0x93, 0xf3, 0xa3, 0xb5, (ll), (hh), 0x40, 0x6e)
 
-static const ble_uuid128_t UUID_SVC = NUS_UUID(0x01);
-static const ble_uuid128_t UUID_RX = NUS_UUID(0x02);
-static const ble_uuid128_t UUID_TX = NUS_UUID(0x03);
-static const ble_uuid128_t UUID_CTRL = NUS_UUID(0x10);
+static const ble_uuid128_t UUID_SVC = NUS_UUID(0x00, 0x01);
+static const ble_uuid128_t UUID_RX[BRIDGE_SLOTS] = {NUS_UUID(0x00, 0x02), NUS_UUID(0x01, 0x02)};
+static const ble_uuid128_t UUID_TX[BRIDGE_SLOTS] = {NUS_UUID(0x00, 0x03), NUS_UUID(0x01, 0x03)};
+static const ble_uuid128_t UUID_CTRL[BRIDGE_SLOTS] = {NUS_UUID(0x00, 0x10), NUS_UUID(0x01, 0x10)};
 
 #define NO_CONN BLE_HS_CONN_HANDLE_NONE
+#define ADV_INSTANCE 0
+
+/* Daten vom Arduino, die noch zum Pi muessen */
 #define TX_BUFFER 4096
 
 typedef struct {
-    uint16_t conn;          /* NO_CONN = nicht verbunden */
-    bool encrypted;
-    uint16_t mtu;
-    ble_addr_t addr;
+    bool listening;         /* Pi hat TX-Benachrichtigungen eingeschaltet */
+    uint16_t tx_handle;
+    uint16_t ctrl_handle;
     StreamBufferHandle_t to_pi;
 } slot_t;
 
 static slot_t s_slots[BRIDGE_SLOTS];
-static uint16_t s_tx_handle;
-static uint16_t s_ctrl_handle;
+static uint16_t s_conn = NO_CONN;
+static bool s_encrypted;
+static uint16_t s_mtu = 23;
+static ble_addr_t s_addr;
 static char s_name[24];
 static TaskHandle_t s_tx_task;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
-static void advertise(int slot);
-
-static int slot_of_conn(uint16_t conn)
-{
-    for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
-        if (s_slots[slot].conn == conn) {
-            return slot;
-        }
-    }
-    return -1;
-}
+static void advertise(void);
 
 bool ble_slot_connected(int slot)
 {
-    return slot >= 0 && slot < BRIDGE_SLOTS && s_slots[slot].conn != NO_CONN
-        && s_slots[slot].encrypted;
+    return slot >= 0 && slot < BRIDGE_SLOTS && s_conn != NO_CONN && s_encrypted
+        && s_slots[slot].listening;
 }
 
 /* ---------------------------------------------------------------- Kopplung */
@@ -114,10 +115,8 @@ bool ble_side_pairing_allowed(void)
 
 void ble_side_forget_bonds(void)
 {
-    for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
-        if (s_slots[slot].conn != NO_CONN) {
-            ble_gap_terminate(s_slots[slot].conn, BLE_ERR_REM_USER_CONN_TERM);
-        }
+    if (s_conn != NO_CONN) {
+        ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
     }
     ble_store_clear();
 }
@@ -126,15 +125,14 @@ void ble_side_forget_bonds(void)
 
 static void notify_ctrl(int slot)
 {
-    slot_t *s = &s_slots[slot];
-    if (s->conn == NO_CONN || !s->encrypted) {
+    if (!ble_slot_connected(slot)) {
         return;
     }
     char text[64];
     usb_slot_describe(slot, text, sizeof text);
     struct os_mbuf *om = ble_hs_mbuf_from_flat(text, strlen(text));
     if (om) {
-        ble_gatts_notify_custom(s->conn, s_ctrl_handle, om);
+        ble_gatts_notify_custom(s_conn, s_slots[slot].ctrl_handle, om);
     }
 }
 
@@ -166,15 +164,15 @@ static void handle_ctrl(int slot, const char *cmd)
 
 static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
-    (void)arg;
-    int slot = slot_of_conn(conn);
-    if (slot < 0) {
+    (void)attr;
+    int slot = (int)(intptr_t)arg;
+    if (conn != s_conn || slot < 0 || slot >= BRIDGE_SLOTS) {
         return BLE_ATT_ERR_UNLIKELY;
     }
     const ble_uuid_t *uuid = ctxt->chr->uuid;
 
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
-        if (ble_uuid_cmp(uuid, &UUID_CTRL.u) == 0) {
+        if (ble_uuid_cmp(uuid, &UUID_CTRL[slot].u) == 0) {
             char text[64];
             usb_slot_describe(slot, text, sizeof text);
             return os_mbuf_append(ctxt->om, text, strlen(text)) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
@@ -188,11 +186,11 @@ static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
         if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof buf - 1, &len) != 0) {
             return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
         }
-        if (ble_uuid_cmp(uuid, &UUID_RX.u) == 0) {
+        if (ble_uuid_cmp(uuid, &UUID_RX[slot].u) == 0) {
             usb_slot_write(slot, buf, len);
             return 0;
         }
-        if (ble_uuid_cmp(uuid, &UUID_CTRL.u) == 0) {
+        if (ble_uuid_cmp(uuid, &UUID_CTRL[slot].u) == 0) {
             while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) {
                 len--;
             }
@@ -204,29 +202,38 @@ static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     return BLE_ATT_ERR_UNLIKELY;
 }
 
+#define SLOT_CHRS(n)                                                                            \
+    {                                                                                           \
+        .uuid = &UUID_RX[n].u,                                                                  \
+        .access_cb = chr_access,                                                                \
+        .arg = (void *)(intptr_t)(n),                                                           \
+        .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC, \
+    },                                                                                          \
+    {                                                                                           \
+        .uuid = &UUID_TX[n].u,                                                                  \
+        .access_cb = chr_access,                                                                \
+        .arg = (void *)(intptr_t)(n),                                                           \
+        .flags = BLE_GATT_CHR_F_NOTIFY,                                                         \
+        .val_handle = &s_slots[n].tx_handle,                                                    \
+    },                                                                                          \
+    {                                                                                           \
+        .uuid = &UUID_CTRL[n].u,                                                                \
+        .access_cb = chr_access,                                                                \
+        .arg = (void *)(intptr_t)(n),                                                           \
+        .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_WRITE           \
+            | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_NOTIFY,                                 \
+        .val_handle = &s_slots[n].ctrl_handle,                                                  \
+    }
+
+_Static_assert(BRIDGE_SLOTS == 2, "SLOT_CHRS-Liste an BRIDGE_SLOTS anpassen");
+
 static const struct ble_gatt_svc_def s_services[] = {
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
         .uuid = &UUID_SVC.u,
         .characteristics = (struct ble_gatt_chr_def[]){
-            {
-                .uuid = &UUID_RX.u,
-                .access_cb = chr_access,
-                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC,
-            },
-            {
-                .uuid = &UUID_TX.u,
-                .access_cb = chr_access,
-                .flags = BLE_GATT_CHR_F_NOTIFY,
-                .val_handle = &s_tx_handle,
-            },
-            {
-                .uuid = &UUID_CTRL.u,
-                .access_cb = chr_access,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_WRITE
-                    | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_NOTIFY,
-                .val_handle = &s_ctrl_handle,
-            },
+            SLOT_CHRS(0),
+            SLOT_CHRS(1),
             {0},
         },
     },
@@ -237,7 +244,7 @@ static const struct ble_gatt_svc_def s_services[] = {
 
 void ble_side_from_usb(int slot, const uint8_t *data, size_t len)
 {
-    if (slot < 0 || slot >= BRIDGE_SLOTS || !ble_slot_connected(slot)) {
+    if (!ble_slot_connected(slot)) {
         return;  /* ohne Pi verwerfen, wie ein offener Port ohne Leser */
     }
     xStreamBufferSend(s_slots[slot].to_pi, data, len, 0);
@@ -247,9 +254,8 @@ void ble_side_from_usb(int slot, const uint8_t *data, size_t len)
 static void tx_task(void *arg)
 {
     (void)arg;
-    uint8_t chunk[244];
     size_t pending[BRIDGE_SLOTS] = {0};
-    uint8_t held[BRIDGE_SLOTS][sizeof chunk];
+    uint8_t held[BRIDGE_SLOTS][244];
     for (;;) {
         bool busy = false;
         for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
@@ -260,9 +266,9 @@ static void tx_task(void *arg)
                 continue;
             }
             if (pending[slot] == 0) {
-                size_t room = s->mtu > 3 ? s->mtu - 3 : 20;
-                if (room > sizeof chunk) {
-                    room = sizeof chunk;
+                size_t room = s_mtu > 3 ? s_mtu - 3 : 20;
+                if (room > sizeof held[slot]) {
+                    room = sizeof held[slot];
                 }
                 pending[slot] = xStreamBufferReceive(s->to_pi, held[slot], room, 0);
             }
@@ -270,7 +276,7 @@ static void tx_task(void *arg)
                 continue;
             }
             struct os_mbuf *om = ble_hs_mbuf_from_flat(held[slot], pending[slot]);
-            int rc = om ? ble_gatts_notify_custom(s->conn, s_tx_handle, om) : BLE_HS_ENOMEM;
+            int rc = om ? ble_gatts_notify_custom(s_conn, s->tx_handle, om) : BLE_HS_ENOMEM;
             if (rc == 0) {
                 pending[slot] = 0;
                 busy = true;
@@ -280,7 +286,6 @@ static void tx_task(void *arg)
             }
             /* ENOMEM: Puffer des Stacks voll, gleich noch einmal */
         }
-        (void)chunk;
         if (!busy) {
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
         }
@@ -295,68 +300,90 @@ void ble_side_usb_changed(int slot)
     status_changed();
 }
 
-static void log_addr(const char *what, int slot, const ble_addr_t *addr)
+static void log_addr(const char *what, const ble_addr_t *addr)
 {
     const uint8_t *v = addr->val;
-    ESP_LOGI(TAG, "Slot %d: %s %02X:%02X:%02X:%02X:%02X:%02X", slot + 1, what,
-             v[5], v[4], v[3], v[2], v[1], v[0]);
+    ESP_LOGI(TAG, "%s %02X:%02X:%02X:%02X:%02X:%02X", what, v[5], v[4], v[3], v[2], v[1], v[0]);
+}
+
+static void reset_connection(void)
+{
+    s_conn = NO_CONN;
+    s_encrypted = false;
+    s_mtu = 23;
+    for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
+        s_slots[slot].listening = false;
+    }
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
-    int slot = (int)(intptr_t)arg;
-    slot_t *s = &s_slots[slot];
+    (void)arg;
     struct ble_gap_conn_desc desc;
 
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status != 0) {
-            advertise(slot);
+            advertise();
             return 0;
         }
         if (ble_gap_conn_find(event->connect.conn_handle, &desc) != 0) {
             return 0;
         }
-        log_addr("verbunden mit", slot, &desc.peer_id_addr);
+        log_addr("verbunden mit", &desc.peer_id_addr);
         if (!is_bonded(&desc.peer_id_addr) && !ble_side_pairing_allowed()) {
-            ESP_LOGW(TAG, "Slot %d: nicht gekoppelt und Kopplungsfenster zu - getrennt", slot + 1);
+            ESP_LOGW(TAG, "nicht gekoppelt und Kopplungsfenster zu - getrennt");
             ble_gap_terminate(event->connect.conn_handle, BLE_ERR_AUTH_FAIL);
             return 0;
         }
-        if (s->conn != NO_CONN) {
-            /* ein Pi pro Slot; ein zweiter wuerde die Daten des ersten stoeren */
-            ESP_LOGW(TAG, "Slot %d: schon verbunden - zweite Verbindung getrennt", slot + 1);
+        if (s_conn != NO_CONN) {
+            /* ein Pi pro Bruecke; ein zweiter wuerde die Daten des ersten stoeren */
+            ESP_LOGW(TAG, "schon verbunden - zweite Verbindung getrennt");
             ble_gap_terminate(event->connect.conn_handle, BLE_ERR_CONN_LIMIT);
             return 0;
         }
-        s->conn = event->connect.conn_handle;
-        s->encrypted = false;
-        s->mtu = 23;
+        reset_connection();
+        s_conn = event->connect.conn_handle;
         /* gekoppelte Gegenstellen sofort verschluesseln lassen */
-        ble_gap_security_initiate(s->conn);
+        ble_gap_security_initiate(s_conn);
         status_changed();
         return 0;
 
     case BLE_GAP_EVENT_DISCONNECT:
-        ESP_LOGI(TAG, "Slot %d: getrennt (Grund 0x%x)", slot + 1, event->disconnect.reason);
-        if (s->conn == event->disconnect.conn.conn_handle) {
-            s->conn = NO_CONN;
-            s->encrypted = false;
+        ESP_LOGI(TAG, "getrennt (Grund 0x%x)", event->disconnect.reason);
+        if (s_conn == event->disconnect.conn.conn_handle) {
+            reset_connection();
         }
         status_changed();
-        advertise(slot);
+        advertise();
         return 0;
 
     case BLE_GAP_EVENT_ENC_CHANGE:
-        if (ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
-            s->encrypted = event->enc_change.status == 0 && desc.sec_state.encrypted;
-            ESP_LOGI(TAG, "Slot %d: verschluesselt=%d gekoppelt=%d", slot + 1,
-                     desc.sec_state.encrypted, desc.sec_state.bonded);
-            if (s->encrypted) {
+        if (event->enc_change.conn_handle == s_conn
+            && ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
+            s_encrypted = event->enc_change.status == 0 && desc.sec_state.encrypted;
+            ESP_LOGI(TAG, "verschluesselt=%d gekoppelt=%d", desc.sec_state.encrypted,
+                     desc.sec_state.bonded);
+            for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
                 notify_ctrl(slot);
             }
         }
         status_changed();
+        return 0;
+
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        if (event->subscribe.conn_handle != s_conn) {
+            return 0;
+        }
+        for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
+            slot_t *s = &s_slots[slot];
+            bool on = event->subscribe.cur_notify;
+            if (event->subscribe.attr_handle == s->tx_handle && s->listening != on) {
+                s->listening = on;
+                ESP_LOGI(TAG, "Slot %d: Pi %s", slot + 1, on ? "hoert zu" : "hoert nicht mehr zu");
+                status_changed();
+            }
+        }
         return 0;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING:
@@ -371,15 +398,17 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return BLE_GAP_REPEAT_PAIRING_RETRY;
 
     case BLE_GAP_EVENT_MTU:
-        s->mtu = event->mtu.value;
-        ESP_LOGI(TAG, "Slot %d: MTU %d", slot + 1, s->mtu);
+        if (event->mtu.conn_handle == s_conn) {
+            s_mtu = event->mtu.value;
+            ESP_LOGI(TAG, "MTU %d", s_mtu);
+        }
         return 0;
 
     case BLE_GAP_EVENT_ADV_COMPLETE:
         /* reason 0: Werbung endete, weil sich jemand verbunden hat - dann
          * erst nach dem Trennen weiterwerben (DISCONNECT), sonst sofort */
         if (event->adv_complete.reason != 0) {
-            advertise(slot);
+            advertise();
         }
         return 0;
 
@@ -388,20 +417,19 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     }
 }
 
-static void advertise(int slot)
+static void advertise(void)
 {
-    if (ble_gap_ext_adv_active(slot)) {
+    if (ble_gap_ext_adv_active(ADV_INSTANCE)) {
         return;
     }
-    int rc = ble_gap_ext_adv_start(slot, 0, 0);
+    int rc = ble_gap_ext_adv_start(ADV_INSTANCE, 0, 0);
     if (rc != 0) {
-        ESP_LOGE(TAG, "Slot %d: Werbung startet nicht, rc=%d", slot + 1, rc);
+        ESP_LOGE(TAG, "Werbung startet nicht, rc=%d", rc);
     }
 }
 
-static void setup_advertising(int slot)
+static void setup_advertising(void)
 {
-    slot_t *s = &s_slots[slot];
     struct ble_gap_ext_adv_params params = {0};
     params.connectable = 1;
     params.scannable = 1;
@@ -410,22 +438,20 @@ static void setup_advertising(int slot)
     params.primary_phy = BLE_HCI_LE_PHY_1M;
     params.secondary_phy = BLE_HCI_LE_PHY_1M;
     params.tx_power = 127;
-    params.sid = slot;
+    params.sid = ADV_INSTANCE;
     params.itvl_min = BLE_GAP_ADV_ITVL_MS(100);
     params.itvl_max = BLE_GAP_ADV_ITVL_MS(150);
-    ESP_ERROR_CHECK(ble_gap_ext_adv_configure(slot, &params, NULL, gap_event, (void *)(intptr_t)slot));
-    ESP_ERROR_CHECK(ble_gap_ext_adv_set_addr(slot, &s->addr));
+    ESP_ERROR_CHECK(ble_gap_ext_adv_configure(ADV_INSTANCE, &params, NULL, gap_event, NULL));
+    ESP_ERROR_CHECK(ble_gap_ext_adv_set_addr(ADV_INSTANCE, &s_addr));
 
-    char name[40];
-    snprintf(name, sizeof name, "%s-%u", s_name, (unsigned)(slot + 1) % 10);
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    fields.name = (uint8_t *)name;
-    fields.name_len = strlen(name);
+    fields.name = (uint8_t *)s_name;
+    fields.name_len = strlen(s_name);
     fields.name_is_complete = 1;
     struct os_mbuf *data = os_msys_get_pkthdr(BLE_HS_ADV_MAX_SZ, 0);
     ESP_ERROR_CHECK(ble_hs_adv_set_fields_mbuf(&fields, data));
-    ESP_ERROR_CHECK(ble_gap_ext_adv_set_data(slot, data));
+    ESP_ERROR_CHECK(ble_gap_ext_adv_set_data(ADV_INSTANCE, data));
 
     struct ble_hs_adv_fields rsp_fields = {0};
     rsp_fields.uuids128 = &UUID_SVC;
@@ -433,18 +459,16 @@ static void setup_advertising(int slot)
     rsp_fields.uuids128_is_complete = 1;
     struct os_mbuf *rsp = os_msys_get_pkthdr(BLE_HS_ADV_MAX_SZ, 0);
     ESP_ERROR_CHECK(ble_hs_adv_set_fields_mbuf(&rsp_fields, rsp));
-    ESP_ERROR_CHECK(ble_gap_ext_adv_rsp_set_data(slot, rsp));
+    ESP_ERROR_CHECK(ble_gap_ext_adv_rsp_set_data(ADV_INSTANCE, rsp));
 
-    log_addr("Adresse", slot, &s->addr);
-    ESP_LOGI(TAG, "Slot %d: Name %s", slot + 1, name);
-    advertise(slot);
+    log_addr("Adresse", &s_addr);
+    ESP_LOGI(TAG, "Name %s", s_name);
+    advertise();
 }
 
 static void on_sync(void)
 {
-    for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
-        setup_advertising(slot);
-    }
+    setup_advertising();
     ESP_LOGI(TAG, "%d Kopplung(en) gespeichert", bonded_count());
 }
 
@@ -462,22 +486,22 @@ static void host_task(void *param)
 
 void ble_side_start(void)
 {
-    /* Statische Zufallsadressen aus der BT-MAC ableiten: pro Board fest,
-     * pro Slot verschieden. Die oberen zwei Bits muessen 1 sein. */
+    /* Statische Zufallsadresse aus der BT-MAC ableiten: pro Board fest. Die
+     * oberen zwei Bits muessen 1 sein. Das XOR mit 1 stammt aus der Zeit mit
+     * einer Adresse pro Slot - so bleibt die Adresse von Slot 1 und damit die
+     * Kopplung am Pi erhalten. */
     uint8_t mac[6];
     ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_BT));
     snprintf(s_name, sizeof s_name, "BLE-Bruecke-%02X%02X", mac[4], mac[5]);
+    s_addr.type = BLE_ADDR_RANDOM;
+    for (int i = 0; i < 6; i++) {
+        s_addr.val[i] = mac[5 - i];
+    }
+    s_addr.val[0] ^= 1;
+    s_addr.val[5] |= 0xC0;
+    reset_connection();
     for (int slot = 0; slot < BRIDGE_SLOTS; slot++) {
-        slot_t *s = &s_slots[slot];
-        s->conn = NO_CONN;
-        s->mtu = 23;
-        s->addr.type = BLE_ADDR_RANDOM;
-        for (int i = 0; i < 6; i++) {
-            s->addr.val[i] = mac[5 - i];
-        }
-        s->addr.val[0] ^= (uint8_t)(slot + 1);
-        s->addr.val[5] |= 0xC0;
-        s->to_pi = xStreamBufferCreate(TX_BUFFER, 1);
+        s_slots[slot].to_pi = xStreamBufferCreate(TX_BUFFER, 1);
     }
 
     ESP_ERROR_CHECK(nimble_port_init());

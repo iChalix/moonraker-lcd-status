@@ -1,12 +1,12 @@
 /*
  * BLE-USB-Bruecke: gemeinsame Schnittstellen der Firmware-Teile.
  *
- * Jeder Arduino (CH34x am USB-Host des S3) bekommt einen "Slot". Pro Slot
- * tritt die Bruecke unter einer eigenen BLE-Adresse auf, so dass jeder Dienst
- * am Pi seine eigene Verbindung hat.
+ * Jeder Arduino (CH34x am USB-Host des S3) bekommt einen "Slot". Die Bruecke
+ * hat eine BLE-Verbindung zum Pi, darin pro Slot eigene Merkmale - so nutzt
+ * jeder Dienst am Pi seinen Arduino, ohne den anderen zu stoeren.
  *
- *   Slot 0: Arduino direkt am S3 oder am Hub-Port 1
- *   Slot 1: Arduino am Hub-Port 2
+ *   Slot 0: Arduino direkt am S3 oder an Hub-Port 1, 3, ...
+ *   Slot 1: Arduino an Hub-Port 2, 4, ...
  */
 #pragma once
 

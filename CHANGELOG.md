@@ -13,6 +13,33 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Geändert
+
+* **BLE-USB-Brücke: eine Verbindung für beide Slots.** Bluetooth LE erlaubt
+  zwischen Pi und Brücke nur eine Verbindung - die bisherige zweite Adresse für
+  Slot 2 war vom selben Pi aus nicht erreichbar (und brachte die Firmware zum
+  Absturz). Die Brücke hat jetzt eine Adresse (die bisherige von Slot 1) und
+  pro Slot eigene Merkmale. Slot 2 trägt man als `port = ble://ADRESSE/2` ein.
+  LCD- und NeoPixel-Dienst teilen sich die Verbindung: Beim Schließen gibt ein
+  Dienst nur seine Merkmale frei, statt die Verbindung zu trennen. Nach dem
+  Firmware-Update den GATT-Cache von BlueZ löschen (siehe
+  `firmware/ble-usb-bridge/README.md`); die Kopplung bleibt.
+* `ble-scan` zeigt pro Brücke die Einträge für beide Slots.
+
+### Behoben
+
+* BLE-USB-Brücke mit Hub: Die Nanos am Hub wurden nicht erkannt
+  (`CHECK_SHORT_DEV_DESC FAILED`, Port danach aus), weil ESP-IDF ihnen nach dem
+  Einschalten und dem Port-Reset zu wenig Zeit ließ - jetzt 500 und 100 ms.
+  Ein zweiter Nano scheiterte außerdem an den 8 USB-Host-Kanälen des S3; der
+  ungenutzte Interrupt-Endpunkt des CH340 wird deshalb ausgeblendet. Damit
+  laufen zwei Nanos an einem Hub.
+
+### Geändert
+
+* BLE-USB-Brücke: Alle Hub-Ports werden genutzt, ungerade (1, 3) für Slot 1,
+  gerade (2, 4) für Slot 2. Bisher nur Port 1 und 2.
+
 ## [1.17.0] - 2026-12-11
 
 ### Neu

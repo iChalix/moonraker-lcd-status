@@ -8,11 +8,12 @@
  * ueber Vendor-Requests; die Werte folgen dem Treiber usb_host_ch34x_vcp von
  * Espressif (Apache-2.0).
  *
- * Zuordnung zu den Slots:
- *   direkt am S3   -> Slot 1
- *   Hub-Port 1     -> Slot 1
- *   Hub-Port 2     -> Slot 2
- *   andere Ports   -> ignoriert (im Log zu sehen)
+ * Zuordnung zu den Slots (fest, damit jeder Dienst am Pi seinen Arduino behaelt):
+ *   direkt am S3        -> Slot 1
+ *   Hub-Port 1, 3, 5... -> Slot 1
+ *   Hub-Port 2, 4, 6... -> Slot 2
+ * Stecken zwei Arduinos auf demselben Slot (z. B. Port 1 und 3), bekommt der
+ * erste den Slot, der zweite wird ignoriert (im Log zu sehen).
  */
 #include "bridge.h"
 
@@ -291,13 +292,57 @@ static void writer_task(void *arg)
 
 static int slot_for_port(uint8_t hub_port)
 {
-    if (hub_port == 0 || hub_port == 1) {
+    if (hub_port == 0) {
         return 0;
     }
-    if (hub_port == 2) {
-        return 1;
+    return (hub_port - 1) % BRIDGE_SLOTS;
+}
+
+/*
+ * Der CH340 hat neben Bulk-In und Bulk-Out einen Interrupt-Endpunkt fuer die
+ * Modemleitungen, den die Bruecke nicht braucht. Jeder geoeffnete Endpunkt
+ * belegt aber einen der 8 Host-Kanaele des S3, der Steuerkanal jedes Geraets
+ * ebenfalls: Hub (2) + zwei Nanos mit je 4 waeren 10, mit je 3 genau 8.
+ * Darum den Interrupt-Endpunkt in der Kopie des Konfigurations-Deskriptors,
+ * die der Host-Stack haelt, ans Ende tauschen und bNumEndpoints verringern -
+ * ESP-IDF und der CDC-Treiber zaehlen die Endpunkte nur ueber bNumEndpoints.
+ */
+static void hide_interrupt_ep(usb_device_handle_t usb_dev)
+{
+    const usb_config_desc_t *cfg;
+    if (usb_host_get_active_config_descriptor(usb_dev, &cfg) != ESP_OK) {
+        return;
     }
-    return -1;
+    int intf_offset = 0;
+    const usb_intf_desc_t *intf = usb_parse_interface_descriptor(cfg, 0, 0, &intf_offset);
+    if (intf == NULL || intf->bNumEndpoints < 2 || intf->bNumEndpoints > 4) {
+        return;
+    }
+    usb_ep_desc_t *eps[4];
+    int count = intf->bNumEndpoints;
+    int irq = -1;
+    for (int i = 0; i < count; i++) {
+        int offset = intf_offset;
+        const usb_ep_desc_t *ep = usb_parse_endpoint_descriptor_by_index(intf, i, cfg->wTotalLength, &offset);
+        if (ep == NULL) {
+            return;
+        }
+        eps[i] = (usb_ep_desc_t *)ep;
+        if (USB_EP_DESC_GET_XFERTYPE(ep) == USB_TRANSFER_TYPE_INTR) {
+            irq = i;
+        }
+    }
+    if (irq < 0) {
+        return;
+    }
+    uint8_t addr = eps[irq]->bEndpointAddress;
+    if (irq != count - 1) {
+        usb_ep_desc_t tmp = *eps[irq];
+        *eps[irq] = *eps[count - 1];
+        *eps[count - 1] = tmp;
+    }
+    ((usb_intf_desc_t *)intf)->bNumEndpoints = count - 1;
+    ESP_LOGI(TAG, "Interrupt-Endpunkt 0x%02x ausgeblendet (spart einen Host-Kanal)", addr);
 }
 
 /* Laeuft im Task des CDC-Treibers: nur pruefen und weiterreichen. */
@@ -317,6 +362,7 @@ static void on_new_device(usb_device_handle_t usb_dev)
     if (desc->idVendor != CH34X_VID) {
         return;
     }
+    hide_interrupt_ep(usb_dev);
     new_dev_t msg = {.dev_addr = info.dev_addr, .hub_port = port, .pid = desc->idProduct};
     xQueueSend(s_new_devs, &msg, 0);
 }
@@ -324,13 +370,10 @@ static void on_new_device(usb_device_handle_t usb_dev)
 static void open_device(const new_dev_t *dev)
 {
     int slot = slot_for_port(dev->hub_port);
-    if (slot < 0) {
-        ESP_LOGW(TAG, "CH34x an Hub-Port %u: nur Port 1 und 2 werden verwendet", dev->hub_port);
-        return;
-    }
     usb_slot_t *s = &s_slots[slot];
     if (s->cdc) {
-        ESP_LOGW(TAG, "Slot %d ist schon belegt, Geraet an Adresse %u ignoriert", slot + 1, dev->dev_addr);
+        ESP_LOGW(TAG, "Slot %d ist schon belegt (Hub-Port %u), Geraet an Hub-Port %u ignoriert",
+                 slot + 1, s->hub_port, dev->hub_port);
         return;
     }
     cdc_acm_host_open_config_t cfg = {

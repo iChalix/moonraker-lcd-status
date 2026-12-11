@@ -8,8 +8,8 @@ zickender CH340 betrifft nur noch den S3.
 
 ```
 Pi ── BLE ──> ESP32-S3 ── USB (OTG) ──> Nano mit CH340
-                       └─ Hub ─ Port 1 ─> Nano    (optional, zwei Arduinos an einem S3)
-                              └ Port 2 ─> Nano
+                       └─ Hub ─ Port 1/3 ─> Nano  (optional, zwei Arduinos an einem S3)
+                              └ Port 2/4 ─> Nano
 ```
 
 ## Hardware
@@ -28,8 +28,13 @@ Pi ── BLE ──> ESP32-S3 ── USB (OTG) ──> Nano mit CH340
   und GND – etwa ein aufgetrenntes USB-Kabel (weiß D−, grün D+, verdrillt
   lassen). OTG-Buchse und GPIO19/20 sind dieselben Leitungen, nur eines nutzen.
   Das Gehäuse unten nutzt diesen Weg mit einer USB-A-Einbaubuchse.
-- **Hub (optional):** Arduinos an **Port 1** und **Port 2**. Welchen Port der
-  S3 erkennt, steht beim Anstecken im Log (`neues Geraet 1a86:7523, ... Hub-Port 2`).
+- **Hub (optional):** höchstens **zwei** Arduinos, einer an einem ungeraden
+  Port (1 oder 3, Slot 1) und einer an einem geraden (2 oder 4, Slot 2). Welchen
+  Port der S3 erkennt, steht beim Anstecken im Log
+  (`neues Geraet 1a86:7523, ... Hub-Port 4`); die Nummer muss nicht zur
+  Beschriftung am Hub passen. Mehr als zwei gehen nicht: Der S3 hat nur 8
+  USB-Host-Kanäle, der Hub braucht 2, jeder Nano 3 (der Interrupt-Endpunkt des
+  CH340 wird dafür ausgeblendet).
   Die Hub-Unterstützung von ESP-IDF ist noch experimentell; läuft es nicht
   stabil, bekommt jeder Arduino seinen eigenen S3 – gleiche Firmware.
 
@@ -121,16 +126,36 @@ Nachbau-Boards wie das ARCELI N16R8 haben teils einen XMC-Flash mit der ID
 nach. Ein Bootloader, der vor diesem Patch gebaut wurde, muss neu gebaut und
 geflasht werden.
 
-Nach dem Start meldet die Brücke ihre Adressen:
+Nach dem Start meldet die Brücke ihre Adresse:
 
 ```
-I (512) ble: Slot 1: Adresse C3:5A:12:34:56:79
-I (512) ble: Slot 1: Name BLE-Bruecke-5678-1
-I (515) ble: Slot 2: Adresse C3:5A:12:34:56:7A
+I (512) ble: Adresse C3:5A:12:34:56:79
+I (512) ble: Name BLE-Bruecke-5678
 ```
 
-Pro Slot (Arduino) gibt es eine eigene, feste Adresse. Diese Adresse trägt man am
-Pi ein.
+Die Adresse ist pro Board fest. Bluetooth LE erlaubt zwischen Pi und Brücke nur
+**eine** Verbindung; darin hat jeder Slot (Arduino) eigene Merkmale. Am Pi
+trägt man die Adresse ein, für Slot 2 mit `/2` dahinter (siehe unten). Nutzen
+LCD- und NeoPixel-Dienst je einen Slot, teilen sie sich die Verbindung: Ein
+Neustart des einen stört den anderen nicht.
+
+**Update von einer Firmware mit zwei Adressen (vor 1.18.0):** Die Merkmale
+haben sich geändert, BlueZ hat aber die alten im Cache. Die Kopplung bleibt
+gültig, nur den Cache am Pi löschen – nicht während eines Drucks:
+
+```bash
+sudo systemctl stop moonraker-lcd blv-neopixel bluetooth
+```
+
+```bash
+sudo rm /var/lib/bluetooth/*/cache/C3:5A:12:34:56:79
+```
+
+```bash
+sudo systemctl start bluetooth moonraker-lcd blv-neopixel
+```
+
+Die frühere zweite Adresse (Slot 2) mit `bluetoothctl remove …` entfernen.
 
 ## Bedienung
 
@@ -139,8 +164,8 @@ Pi ein.
 | Farbe | Bedeutung |
 |---|---|
 | rot | kein Arduino am USB |
-| gelb | Arduino da, aber kein Pi verbunden |
-| grün | jeder angeschlossene Arduino hat seinen Pi |
+| gelb | Arduino da, aber kein Dienst am Pi liest ihn |
+| grün | jeder angeschlossene Arduino hat seinen Dienst am Pi |
 | blau blinkend | Kopplungsfenster offen |
 | 3× weiß | alle Kopplungen gelöscht |
 
@@ -197,18 +222,25 @@ sudo reboot
 Der Pi 3B+ teilt sich den Funkchip zwischen WLAN und Bluetooth. Im 5-GHz-WLAN
 stört BLE kaum, im 2,4-GHz-WLAN kann es den Durchsatz etwas drücken.
 
-**2. Koppeln** – siehe oben unter „Kopplung“, für jeden Slot einzeln. Die
-Adressen zeigt auch:
+**2. Koppeln** – siehe oben unter „Kopplung“, einmal pro Brücke (gilt für
+beide Slots). Die Adresse zeigt auch:
 
 ```bash
 cd ~/moonraker-lcd-status && ~/moonraker-lcd-env/bin/python -m moonraker_lcd ble-scan
 ```
 
-**3. Eintragen** – statt des seriellen Ports die Adresse des Slots:
+**3. Eintragen** – statt des seriellen Ports die Adresse der Brücke, für den
+Arduino an Hub-Port 2 oder 4 (Slot 2) mit `/2`:
 
 ```ini
 [serial]
 port = ble://C3:5A:12:34:56:79
+baudrate = 57600
+```
+
+```ini
+[serial]
+port = ble://C3:5A:12:34:56:79/2
 baudrate = 57600
 ```
 
