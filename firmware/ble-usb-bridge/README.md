@@ -42,8 +42,8 @@ Pi ── BLE ──> ESP32-S3 ── USB (OTG) ──> Nano mit CH340
 
 In [`cad/ble_bruecke/`](../../cad/ble_bruecke) liegt ein Gehäuse für einen S3 mit
 **einer** USB-A-Einbaubuchse (Schnapp-Befestigung, 4 Drähte) für den Arduino.
-Strom kommt direkt vom 5-V-Netzteil des Druckers. Außenmaß 75 × 61 × 24 mm, mit
-den Laschen 117 mm lang.
+Strom kommt direkt vom 5-V-Netzteil des Druckers. Außenmaß 74 × 61 × 24 mm, mit
+den Laschen 116 mm lang.
 
 | Datei | Anzahl | Hinweis |
 |---|---|---|
@@ -51,13 +51,23 @@ den Laschen 117 mm lang.
 | `gehaeuse.stl` | 1 | Boden aufs Druckbett, ohne Stützen |
 | `deckel.stl` | 1 | Oberseite aufs Druckbett, ohne Stützen |
 | `buchsenplatte.stl` | 1 | flach drucken; hält die Buchse, steckt von oben in der Stirnwand |
+| `versatzschiene_3030.stl` | 1 | nur für die bündige Montage am 3030-Profil (siehe unten); Oberseite aufs Druckbett, ohne Stützen |
 | `ble_bruecke_montage.step` | – | alles zusammen mit Board, Buchse und Steckern zur Kontrolle |
 
 Material: 4 M3-Gewindeeinsätze (Loch 4,0 mm), 4× M3×8 Senkkopf (ISO 10642 / DIN 7991) für den Deckel, die Köpfe liegen versenkt, ein
 Kabelbinder (bis 3,6 mm breit). Befestigt wird über die zwei Laschen (Lochabstand
-101 mm): am Profil mit M5 in Hammermuttern oder den gedruckten Nutensteinen aus
+100 mm): am Profil mit M5 in Hammermuttern oder den gedruckten Nutensteinen aus
 `cad/` (M5×8 bei 2020, M5×10 bei 3030), auf einer Platte mit Holzschraube und
 Scheibe.
+
+**Bündig am 3030-Profil:** Mit den Laschen direkt in der Nut steht das Gehäuse
+zu beiden Seiten 15 mm über. Soll eine Längsseite bündig mit der Profilkante
+abschließen, kommt die Versatzschiene (116 × 38 × 7 mm) dazwischen: Sie sitzt mit
+zwei Federn in der Nut und versetzt die Laschen um 15,3 mm zur Seite. Erst die
+Schiene mit 2× M5×12 Linsenkopf (ISO 7380, Köpfe versenkt) in Hammermuttern ans
+Profil, dann das Gehäuse mit 2× M5×10 Linsenkopf durch die Laschen in die
+gedruckten Gewinde der Schiene – nicht länger, sonst stößt die Schraube aufs
+Profil. Um 180° gedreht liegt die andere Längsseite bündig.
 
 **Antenne:** Die Seite gegenüber den USB-Anschlüssen ist die Antenne. Sie sollte
 nicht direkt auf Metall (Profil, Netzteil) liegen und am besten ins Freie zeigen.

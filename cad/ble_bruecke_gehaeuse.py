@@ -28,10 +28,17 @@
 #   - Zwei Laschen mit 5,5-mm-Loch (M5 in Hammermutter am Profil 2020/3030 oder
 #     Holzschraube mit Scheibe auf einer Platte). Die Antenne nicht direkt ueber
 #     Metall (Profil, Netzteil) legen: Die Antennenseite zeigt am besten ins Freie.
+#   - Versatzschiene 3030 (eigener Export): Das Gehaeuse liegt laengs auf dem
+#     Profil, eine Laengsseite buendig mit der Profilkante, der Rest steht zur
+#     anderen Seite ueber. Die Schiene sitzt mit einer Feder in der Nut und kommt
+#     mit 2x M5x12-Linsenkopf (ISO 7380, versenkt) in Hammermuttern ans Profil,
+#     das Gehaeuse mit 2x M5x10 durch die Laschen in gedruckte M5-Gewinde der
+#     Schiene. Um 180 Grad gedreht liegt die andere Laengsseite buendig.
 #
-# MESSEN, sobald die Teile da sind: Ueberstand der USB-C-Buchsen (USBC_OUT) und
-# die Buchse (BUCHSE_*). Die Board-Masse stammen aus der Zeichnung des Haendlers;
-# LED, BUTTONS, ABOVE und HEADERS_DOWN sind mit Fotos des Boards abgeglichen.
+# MESSEN, sobald die Teile da sind: die Buchse (BUCHSE_*). Die Board-Masse
+# stammen aus der Zeichnung des Haendlers; LED, BUTTONS, ABOVE und HEADERS_DOWN
+# sind mit Fotos des Boards abgeglichen, die USB-C-Buchsen schliessen laut
+# Nutzer buendig mit der Platine ab (USBC_OUT = 0).
 #
 # Ausfuehren in FreeCAD (Python-Konsole):
 #   p = "/pfad/zu/cad/ble_bruecke_gehaeuse.py"; exec(open(p).read(), {"__file__": p, "__name__": "__main__"})
@@ -42,6 +49,7 @@
 # y quer (0 = Kante mit GPIO19/20, die Buchse liegt bei y < 0), z nach oben
 # (0 = Oberseite des Bodens innen).
 
+import math
 import os
 
 import FreeCAD as App
@@ -55,7 +63,7 @@ ROW_Y = (1.27, BOARD_W - 1.27)         # untere Reihe (GND GND 19 20 ...), obere
 ANT_OVER = 6.24                        # Modul (Antenne) ragt ueber die Kante
 MODULE_L, MODULE_W, MODULE_H = 25.5, 18.0, 3.2
 USBC_Y = (8.64, 19.44)                 # Mitte der beiden USB-C-Buchsen
-USBC_W, USBC_H, USBC_OUT, USBC_L = 8.94, 3.26, 0.8, 7.3   # Breite, Hoehe, Ueberstand, Laenge
+USBC_W, USBC_H, USBC_OUT, USBC_L = 8.94, 3.26, 0.0, 7.3   # Breite, Hoehe, Ueberstand (buendig), Laenge
 BUTTONS = {"BOOT": (28.2, 8.94), "RST": (33.4, 8.94)}
 BUTTON_W, BUTTON_H = 3.6, 2.0
 LED = (18.0, 18.6)                     # RGB-LED (5050), aus Foto des ARCELI-Boards
@@ -98,6 +106,23 @@ CABLE_D = 5.5                          # Loch fuer das Netzteilkabel (MESSEN)
 CABLE_X, CABLE_Z = 32.0, 6.0
 TIE = (10.0, 4.0, 1.6, 1.9)            # Kabelbinder-Bruecke: Laenge, Breite, Tunnelhoehe, Deck
 EAR_L, EAR_W, EAR_T, EAR_HOLE = 13.0, 16.0, 4.0, 5.5
+
+# ------------------------------------------------------------------ Versatzschiene 3030
+P3030 = dict(size=30.0, open=8.2, lip=2.2, inner=16.5, depth=9.0)   # wie lcd_gehaeuse.py
+RAIL_T = 7.0                           # Dicke: Gewinde fuer M5x10 (Lasche 4 + 6 im Gewinde)
+RAIL_CORNER = 2.0
+RAIL_BOLT_DX = 25.0                    # M5 zum Profil: +-25 mm um die Mitte, unter dem Gehaeuse
+RAIL_BOLT_HOLE = 5.5
+RAIL_HEAD_D, RAIL_HEAD_SINK = 10.2, 3.0   # Senkbohrung fuer Linsenkopf ISO 7380 (9,5 x 2,75)
+RAIL_BOLT_L = 12.0                     # M5 Schiene -> Hammermutter
+EAR_BOLT_L = 10.0                      # M5 Lasche -> Schiene
+KEY_W, KEY_H, KEY_L = 7.8, 1.5, 24.0   # Feder in der Nutoeffnung (8,2), je Schraube ein Stueck
+RAIL_THREAD = True                     # gedrucktes M5-Gewinde; False: Kernloch RAIL_CORE
+RAIL_CORE = 4.2                        # Kernloch M5 zum Selbstschneiden
+THREAD_P = 0.8                         # M5 Regelgewinde
+THREAD_CLEAR = 0.15                    # radiales Spiel des gedruckten Gewindes
+THREAD_R_IN = 4.134 / 2 + THREAD_CLEAR    # Kerndurchmesser Mutter D1 = 4,134
+THREAD_R_OUT = 5.0 / 2 + THREAD_CLEAR     # Nenndurchmesser
 HOLE_LED, HOLE_BUTTON = 3.0, 3.2
 FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 ENGRAVE = 0.6
@@ -218,6 +243,99 @@ def inner_parts():
     return parts
 
 
+# ------------------------------------------------------------------ Versatzschiene 3030
+# Gehaeusekoordinaten: Die Schiene liegt unter dem Boden (z < -FLOOR), das Profil
+# laeuft in x, seine Kante liegt buendig mit der Aussenseite y = Y_OUT0.
+
+def rail_geometry():
+    """(x0, x1, y0, y1, z0, z1) der Schiene, y der Nutmitte, x der Profilschrauben."""
+    h0, h1 = ear_holes()
+    z1 = -FLOOR
+    slot_y = Y_OUT0 + P3030["size"] / 2
+    mid = (h0 + h1) / 2
+    return ((h0 - EAR_W / 2, h1 + EAR_W / 2, Y_OUT0, Y_MID + EAR_W / 2, z1 - RAIL_T, z1),
+            slot_y, (mid - RAIL_BOLT_DX, mid + RAIL_BOLT_DX))
+
+
+def thread_groove(x, y, z0, z1):
+    """Gewindegang eines M5-Innengewindes (ISO, 60 Grad) als Koerper zum Abziehen."""
+    helix = Part.makeHelix(THREAD_P, z1 - z0, THREAD_R_IN)
+    helix.translate(V(x, y, z0))
+    ri = THREAD_R_IN - 0.1
+    wi = 0.75 * THREAD_P / 2 + 0.1 * math.tan(math.radians(30))
+    wo = THREAD_P / 16
+    pts = [V(x + THREAD_R_OUT, y, z0 - wo), V(x + THREAD_R_OUT, y, z0 + wo),
+           V(x + ri, y, z0 + wi), V(x + ri, y, z0 - wi)]
+    return Part.Wire(helix).makePipeShell([Part.makePolygon(pts + [pts[0]])], True, True)
+
+
+def make_rail():
+    (x0, x1, y0, y1, z0, z1), slot_y, bolts_x = rail_geometry()
+    r = box(x0, x1, y0, y1, z0, z1)
+    r = r.makeFillet(RAIL_CORNER, [e for e in r.Edges
+                                   if abs(e.Vertexes[0].Point.z - e.Vertexes[1].Point.z) > 1])
+    keys = [box(x - KEY_L / 2, x + KEY_L / 2, slot_y - KEY_W / 2, slot_y + KEY_W / 2, z0 - KEY_H, z0)
+            for x in bolts_x]
+    r = fuse([r] + keys)
+    for x in bolts_x:
+        r = r.cut(cyl(RAIL_BOLT_HOLE / 2, V(x, slot_y, z0 - KEY_H - 1), V(0, 0, 1), RAIL_T + KEY_H + 2))
+        r = r.cut(cyl(RAIL_HEAD_D / 2, V(x, slot_y, z1 - RAIL_HEAD_SINK), V(0, 0, 1), RAIL_HEAD_SINK + 1))
+    r = r.removeSplitter()
+    holes = ear_holes()
+    if not RAIL_THREAD:
+        for x in holes:
+            r = r.cut(cyl(RAIL_CORE / 2, V(x, Y_MID, z0 - 1), V(0, 0, 1), RAIL_T + 2))
+        return r.removeSplitter()
+    # Gewinde zuletzt und ohne removeSplitter; Kernloch, Gang und Fase erst
+    # vereinigen, dann abziehen (wie in usb_hub_halter.py)
+    c = THREAD_R_OUT + 0.3 - THREAD_R_IN          # Fase am Eingang (Laschenseite)
+    for x in holes:
+        tool = cyl(THREAD_R_IN, V(x, Y_MID, z0 - 1), V(0, 0, 1), RAIL_T + 2)
+        tool = tool.fuse(thread_groove(x, Y_MID, z0 - 1.0, z1 + 1.0))
+        tool = tool.fuse(Part.makeCone(THREAD_R_IN, THREAD_R_OUT + 0.3, c, V(x, Y_MID, z1 - c), V(0, 0, 1)))
+        r = r.cut(tool)
+    return r
+
+
+def thread_probe(rail):
+    """Punkte auf dem Gewindezahn einer M5-Schraube (r 2,3 und 2,45): in Phase
+    muessen alle frei sein, um eine halbe Steigung versetzt alle im Material."""
+    (x0, x1, y0, y1, z0, z1), _slot_y, _bx = rail_geometry()
+    x = ear_holes()[0]
+    out = []
+    for dz in (0.0, THREAD_P / 2):
+        hits = n = 0
+        for k in range(int(RAIL_T / THREAD_P * 24)):
+            a, z = math.radians(k * 15), z0 - 1.0 + THREAD_P * k / 24 + dz
+            if z < z0 + 0.6 or z > z1 - 1.2:
+                continue
+            for rr in (2.3, 2.45):
+                n += 1
+                hits += rail.isInside(V(x + rr * math.cos(a), Y_MID + rr * math.sin(a), z), 1e-6, False)
+        out.append("%d/%d" % (hits, n))
+    return tuple(out)
+
+
+def rail_dummies():
+    """3030-Profil (Platzhalter) und die M5-Schrauben."""
+    (x0, x1, y0, y1, z0, z1), slot_y, bolts_x = rail_geometry()
+    size, half = P3030["size"], P3030["size"] / 2
+    prof = box(x0 - 40, x1 + 40, slot_y - half, slot_y + half, z0 - size, z0)
+    for hw, d0, d1 in ((P3030["open"] / 2, -0.01, P3030["lip"] + 0.01),
+                       (P3030["inner"] / 2, P3030["lip"], P3030["depth"])):
+        prof = prof.cut(box(x0 - 50, x1 + 50, slot_y - hw, slot_y + hw, z0 - d1, z0 - d0))
+    bolts = []
+    for x in bolts_x:
+        top = z1 - RAIL_HEAD_SINK
+        bolts.append(cyl(9.5 / 2, V(x, slot_y, top), V(0, 0, 1), 2.75))
+        bolts.append(cyl(2.4, V(x, slot_y, top - RAIL_BOLT_L), V(0, 0, 1), RAIL_BOLT_L))
+    for x in ear_holes():
+        top = -FLOOR + EAR_T
+        bolts.append(cyl(9.5 / 2, V(x, Y_MID, top), V(0, 0, 1), 2.75))
+        bolts.append(cyl(2.0, V(x, Y_MID, top - EAR_BOLT_L), V(0, 0, 1), EAR_BOLT_L))
+    return {"Profil_3030": prof, "Schrauben_M5": fuse(bolts)}
+
+
 # ------------------------------------------------------------------ Deckel
 
 def make_lid():
@@ -321,7 +439,8 @@ def dummies():
 COLORS = {"Gehaeuse": (0.20, 0.45, 0.80), "Deckel": (0.30, 0.55, 0.90), "Buchsenplatte": (0.85, 0.45, 0.10),
           "Platine": (0.10, 0.10, 0.12), "Modul": (0.75, 0.75, 0.78), "USB_C": (0.80, 0.80, 0.82),
           "Buchse": (0.10, 0.10, 0.10), "Stecker_A": (0.25, 0.25, 0.25), "Stecker_C": (0.25, 0.25, 0.25),
-          "Kabel": (0.70, 0.10, 0.10)}
+          "Kabel": (0.70, 0.10, 0.10), "Versatzschiene_3030": (0.85, 0.45, 0.10),
+          "Profil_3030": (0.75, 0.75, 0.78), "Schrauben_M5": (0.30, 0.30, 0.32)}
 #: Teile, die sich absichtlich durchdringen
 SKIP = [{"Buchse", "Buchsenplatte"}, {"Stecker_A", "Buchse"}]
 
@@ -388,11 +507,12 @@ def build(export=True):
     if name in App.listDocuments():
         App.closeDocument(name)
     doc = App.newDocument(name)
-    case, lid, plate = make_case(), make_lid(), make_plate()
+    case, lid, plate, rail = make_case(), make_lid(), make_plate(), make_rail()
     parts = {"Gehaeuse": case, "Deckel": lid, "Buchsenplatte": plate}
     dm = dummies()
+    rd = rail_dummies()
     objs = {}
-    for n, s in list(parts.items()) + list(dm.items()):
+    for n, s in list(parts.items()) + list(dm.items()) + [("Versatzschiene_3030", rail)] + list(rd.items()):
         o = doc.addObject("Part::Feature", n)
         o.Shape = s
         if App.GuiUp:
@@ -402,9 +522,13 @@ def build(export=True):
         objs[n] = o
     doc.recompute()
     printed = {"gehaeuse": on_bed(case), "deckel": on_bed(lid, flip=True),
-               "buchsenplatte": on_bed(plate, upright=True), "buchsenplatte_probe": make_probe()}
+               "buchsenplatte": on_bed(plate, upright=True), "buchsenplatte_probe": make_probe(),
+               "versatzschiene_3030": on_bed(rail, flip=True)}
     allb = dict(parts)
     allb.update(dm)
+    allb["Versatzschiene_3030"] = rail
+    allb["Profil_3030"] = rd["Profil_3030"]
+    (rx0, rx1, ry0, ry1, rz0, rz1), slot_y, _bx = rail_geometry()
     bb = case.BoundBox
     report = {
         "kollisionen": collisions(allb),
@@ -421,8 +545,15 @@ def build(export=True):
         "buchsenplatte": tuple(round(v, 2) for v in plate_size()),
         "ueberhaenge_gehaeuse": overhangs(printed["gehaeuse"])[:6],
         "ueberhaenge_deckel": overhangs(printed["deckel"])[:6],
-        "solid_ok": {n: (len(s.Solids), s.isValid()) for n, s in parts.items()},
-        "volumen_cm3": {n: round(s.Volume / 1000, 1) for n, s in parts.items()},
+        "solid_ok": {n: (len(s.Solids), s.isValid()) for n, s in list(parts.items()) + [("Schiene", rail)]},
+        "volumen_cm3": {n: round(s.Volume / 1000, 1) for n, s in list(parts.items()) + [("Schiene", rail)]},
+        "schiene": (round(rx1 - rx0, 1), round(ry1 - ry0, 1), RAIL_T),
+        "schiene_buendig": (round(Y_OUT0 - (slot_y - P3030["size"] / 2), 2), round(ry0 - Y_OUT0, 2)),
+        "nut_zu_laschen": round(Y_MID - slot_y, 2),
+        "gewinde_probe": thread_probe(rail) if RAIL_THREAD else None,
+        "m5_lasche_unter_schiene": round((-FLOOR + EAR_T - EAR_BOLT_L) - rz0, 2),
+        "m5_profil_in_nut": round(RAIL_BOLT_L - (RAIL_T - RAIL_HEAD_SINK), 2),
+        "ueberhaenge_schiene": overhangs(printed["versatzschiene_3030"])[:4],
     }
     if export and EXPORT_DIR:
         import Import
