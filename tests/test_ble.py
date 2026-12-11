@@ -354,6 +354,20 @@ class SharedConnectionTest(unittest.IsolatedAsyncioTestCase):
         await port.drain()
         self.assertEqual(bridge.rx, [b"x" * 5])
 
+    async def test_slot_is_locked_while_open(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ble_port, "LOCK_DIR", tmp):
+            first = ble_port.BlePort(ADDRESS, 57600, client_factory=FakeBridge().factory)
+            await first.open()
+            second = ble_port.BlePort(ADDRESS, 57600, client_factory=FakeBridge().factory)
+            with self.assertRaises(ble_port.SlotBusy):
+                await second.open()
+            other_slot = ble_port.BlePort(ADDRESS + "/2", 57600, client_factory=FakeBridge(slot=2).factory)
+            await other_slot.open()                   # anderer Slot: frei
+            await first.aclose()
+            await second.open()                       # nach dem Schliessen wieder frei
+            await second.aclose()
+            await other_slot.aclose()
+
     async def test_close_keeps_the_link_under_bluez(self):
         # der andere Slot nutzt dieselbe Verbindung: nur freigeben, nicht trennen
         bridge = FakeBridge()

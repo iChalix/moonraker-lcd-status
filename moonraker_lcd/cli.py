@@ -27,6 +27,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("ports", help="serielle Schnittstellen auflisten (oeffnet nichts)")
     sub.add_parser("identify", help="am konfigurierten Port nach dem Display-Arduino fragen")
     sub.add_parser("ble-scan", help="BLE-USB-Bruecken in Reichweite suchen (fuer port = ble://...)")
+    fl = sub.add_parser("flash", help="Sketch (HEX-Datei) ueber die BLE-USB-Bruecke hochladen; "
+                                      "Dienst vorher stoppen")
+    fl.add_argument("hexfile", help="HEX-Datei ohne Bootloader (Arduino-IDE: Kompilierte Binaerdatei exportieren)")
+    fl.add_argument("--read", action="store_true", help="statt hochladen: Sketch des Arduinos in die Datei sichern")
+    fl.add_argument("--baud", type=int, default=0, help="Baudrate des Bootloaders (Standard: 115200, dann 57600)")
     pages = sub.add_parser("pages", help="alle Seiten einmal im Terminal zeigen")
     pages.add_argument("--size", default="20x4", help="Displaygroesse (Standard 20x4)")
     sim = sub.add_parser("simulate", help="Scheindrucker auf dem Display oder im Terminal")
@@ -120,6 +125,13 @@ def cmd_ble_scan(args, config) -> int:
     return 0
 
 
+def cmd_flash(args, config) -> int:
+    from . import ble_flash
+
+    logging.getLogger().setLevel(logging.WARNING)
+    return ble_flash.run_cli(config.serial.ble, args.hexfile, args.baud, save=args.read)
+
+
 def cmd_identify(args, config) -> int:
     async def main():
         link = LcdLink(config.serial)
@@ -198,7 +210,7 @@ def cmd_simulate(args, config) -> int:
 
 COMMANDS = {
     "run": cmd_run, "config": cmd_config, "ports": cmd_ports, "identify": cmd_identify,
-    "pages": cmd_pages, "simulate": cmd_simulate, "ble-scan": cmd_ble_scan,
+    "pages": cmd_pages, "simulate": cmd_simulate, "ble-scan": cmd_ble_scan, "flash": cmd_flash,
 }
 
 

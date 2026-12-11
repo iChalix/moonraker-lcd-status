@@ -331,6 +331,11 @@ Hochladen oft einen Synchronisationsfehler; dann unter *Werkzeuge → Prozessor*
 Danach steht „Moonraker LCD“ und „waiting for host“ auf dem Display. Die
 I2C-Adresse sucht der Sketch selbst.
 
+Steckt der Nano an der BLE-USB-Brücke, lädt
+`~/moonraker-lcd-env/bin/python -m moonraker_lcd flash DATEI.hex` die in der IDE
+exportierte HEX-Datei über Bluetooth hoch (Dienst vorher stoppen, Details in
+[firmware/ble-usb-bridge/README.md](firmware/ble-usb-bridge/README.md#sketch-über-die-brücke-hochladen)).
+
 ## Installation auf dem Pi
 
 ```bash

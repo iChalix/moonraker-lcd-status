@@ -13,6 +13,16 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* **Sketch über die BLE-USB-Brücke hochladen:** `moonraker_lcd flash DATEI.hex`
+  spricht den Bootloader des Nanos (Optiboot oder alter Bootloader, STK500)
+  über Bluetooth an, schreibt und prüft den Sketch – kein Abstecken, kein
+  avrdude. `flash --read DATEI.hex` sichert vorher den alten Sketch.
+* `ble://`: Jeder Slot der Brücke hat eine Sperrdatei; ein zweites Programm
+  auf demselben Slot (etwa `flash` bei laufendem Dienst) bricht mit einer
+  klaren Meldung ab, statt die Daten des anderen zu zerstören.
+
 ## [1.18.0] - 2026-12-11
 
 ### Geändert

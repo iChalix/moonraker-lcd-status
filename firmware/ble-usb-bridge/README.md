@@ -272,6 +272,47 @@ den Benutzer in die Gruppe `bluetooth` auf.
   Fehler **nicht** bis zum Druckende – ein BLE-Versuch berührt den USB des Pi
   nicht.
 
+### Sketch über die Brücke hochladen
+
+Der Arduino muss zum Flashen nicht abgesteckt werden: Der Befehl `flash`
+spricht den Bootloader des Nanos über die Brücke an (STK500, wie avrdude).
+Zuerst probiert er Optiboot (115200 Baud), dann den alten Bootloader (57600
+Baud, in der IDE „ATmega328P (Old Bootloader)“). Nach dem Schreiben liest er
+alles zurück und vergleicht. Ein Sketch von 18 KB braucht etwa 35 s.
+
+1. In der Arduino-IDE *Sketch → Kompilierte Binärdatei exportieren*. Die Datei
+   **ohne** `with_bootloader` im Namen auf den Pi kopieren.
+2. **Nicht während eines Drucks:** den Dienst des Slots stoppen. Der andere
+   Slot der Brücke läuft weiter.
+3. Optional erst sichern (`--read`), dann flashen, dann den Dienst wieder
+   starten.
+
+```bash
+sudo systemctl stop blv-neopixel
+```
+
+```bash
+cd ~/blv-neopixel-moonraker && ~/blv-neopixel-env/bin/python -m blv_neopixel flash --read ~/neopixel-alt.hex
+```
+
+```bash
+cd ~/blv-neopixel-moonraker && ~/blv-neopixel-env/bin/python -m blv_neopixel flash ~/Sketch.ino.hex
+```
+
+```bash
+sudo systemctl start blv-neopixel
+```
+
+Für das Display genauso mit `moonraker_lcd` in `~/moonraker-lcd-status`.
+`sudo systemctl stop moonraker-lcd` stoppt auch eine zweite Instanz
+`moonraker-lcd-netz`; danach beide wieder starten. Läuft der Dienst noch,
+bricht `flash` mit „wird schon benutzt“ ab: Jeder Slot hat eine Sperrdatei
+(`/tmp/ble-bruecke-ADRESSE-SLOT.lock`), die der Dienst hält.
+
+Bricht das Flashen ab, läuft der Nano im Bootloader bzw. mit halbem Sketch.
+`flash` einfach noch einmal aufrufen – der Bootloader selbst wird nie
+überschrieben.
+
 ## Protokoll
 
 Der Dienst folgt dem Nordic UART Service, damit sich die Brücke auch mit
