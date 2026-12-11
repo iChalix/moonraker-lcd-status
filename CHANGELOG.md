@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-11
+
 ### Neu
 
 * Gehäuse für die BLE-USB-Brücke (`cad/ble_bruecke/`, Skript
