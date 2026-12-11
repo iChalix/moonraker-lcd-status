@@ -13,6 +13,8 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-11
+
 ### Neu
 
 * **Sketch über die BLE-USB-Brücke hochladen:** `moonraker_lcd flash DATEI.hex`
