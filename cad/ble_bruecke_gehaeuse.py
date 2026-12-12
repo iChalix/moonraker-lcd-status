@@ -245,15 +245,19 @@ def inner_parts():
 
 # ------------------------------------------------------------------ Versatzschiene 3030
 # Gehaeusekoordinaten: Die Schiene liegt unter dem Boden (z < -FLOOR), das Profil
-# laeuft in x, seine Kante liegt buendig mit der Aussenseite y = Y_OUT0.
+# laeuft in x. Die Dome der Deckelschrauben sitzen auf den Aussenecken und stehen
+# BOSS_R ueber die Wand: Die Profilkante liegt buendig mit ihrer Aussenkante
+# (Y_FLUSH), die Wand selbst BOSS_R dahinter. So passt die Schiene zu schon
+# gedruckten Gehaeusen; nichts steht ueber das Profil.
+Y_FLUSH = Y_OUT0 - BOSS_R
 
 def rail_geometry():
     """(x0, x1, y0, y1, z0, z1) der Schiene, y der Nutmitte, x der Profilschrauben."""
     h0, h1 = ear_holes()
     z1 = -FLOOR
-    slot_y = Y_OUT0 + P3030["size"] / 2
+    slot_y = Y_FLUSH + P3030["size"] / 2
     mid = (h0 + h1) / 2
-    return ((h0 - EAR_W / 2, h1 + EAR_W / 2, Y_OUT0, Y_MID + EAR_W / 2, z1 - RAIL_T, z1),
+    return ((h0 - EAR_W / 2, h1 + EAR_W / 2, Y_FLUSH, Y_MID + EAR_W / 2, z1 - RAIL_T, z1),
             slot_y, (mid - RAIL_BOLT_DX, mid + RAIL_BOLT_DX))
 
 
@@ -548,7 +552,10 @@ def build(export=True):
         "solid_ok": {n: (len(s.Solids), s.isValid()) for n, s in list(parts.items()) + [("Schiene", rail)]},
         "volumen_cm3": {n: round(s.Volume / 1000, 1) for n, s in list(parts.items()) + [("Schiene", rail)]},
         "schiene": (round(rx1 - rx0, 1), round(ry1 - ry0, 1), RAIL_T),
-        "schiene_buendig": (round(Y_OUT0 - (slot_y - P3030["size"] / 2), 2), round(ry0 - Y_OUT0, 2)),
+        "schiene_buendig": (round(Y_FLUSH - (slot_y - P3030["size"] / 2), 2), round(ry0 - Y_FLUSH, 2)),
+        "ueberstand_ueber_profil": (round((slot_y - P3030["size"] / 2) - case.BoundBox.YMin, 2),
+                                    round((slot_y - P3030["size"] / 2) - lid.BoundBox.YMin, 2)),
+        "gedreht_ueberstand": round(case.BoundBox.YMax - (2 * Y_MID - slot_y + P3030["size"] / 2), 2),
         "nut_zu_laschen": round(Y_MID - slot_y, 2),
         "gewinde_probe": thread_probe(rail) if RAIL_THREAD else None,
         "m5_lasche_unter_schiene": round((-FLOOR + EAR_T - EAR_BOLT_L) - rz0, 2),

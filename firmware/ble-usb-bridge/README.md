@@ -62,12 +62,14 @@ Scheibe.
 
 **Bündig am 3030-Profil:** Mit den Laschen direkt in der Nut steht das Gehäuse
 zu beiden Seiten 15 mm über. Soll eine Längsseite bündig mit der Profilkante
-abschließen, kommt die Versatzschiene (116 × 38 × 7 mm) dazwischen: Sie sitzt mit
-zwei Federn in der Nut und versetzt die Laschen um 15,3 mm zur Seite. Erst die
+abschließen, kommt die Versatzschiene (116 × 43 × 7 mm) dazwischen: Sie sitzt mit
+zwei Federn in der Nut und versetzt die Laschen um 19,6 mm zur Seite. Bündig mit
+der Profilkante liegen dann die Dome der Deckelschrauben, die an den Ecken über
+die Wand ragen; die Wand selbst steht 4,25 mm zurück. Erst die
 Schiene mit 2× M5×12 Linsenkopf (ISO 7380, Köpfe versenkt) in Hammermuttern ans
 Profil, dann das Gehäuse mit 2× M5×10 Linsenkopf durch die Laschen in die
-gedruckten Gewinde der Schiene – nicht länger, sonst stößt die Schraube aufs
-Profil. Um 180° gedreht liegt die andere Längsseite bündig.
+gedruckten Gewinde der Schiene – nicht länger, sonst schaut die Schraube unten
+aus der Schiene. Um 180° gedreht liegt die andere Längsseite bündig.
 
 **Antenne:** Die Seite gegenüber den USB-Anschlüssen ist die Antenne. Sie sollte
 nicht direkt auf Metall (Profil, Netzteil) liegen und am besten ins Freie zeigen.
