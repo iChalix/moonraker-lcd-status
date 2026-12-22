@@ -12,6 +12,7 @@
 #include "Board21.h"
 #include "Moonraker.h"
 #include "Ui.h"
+#include "Leds.h"
 
 // ---------------------------------------------------------------
 // Drehgeber per Interrupt, damit beim Zeichnen keine Rastung verloren geht
@@ -118,6 +119,59 @@ void boardSetBrightness(int percent) {
   ledcWrite(SCREEN_BACKLIGHT_PIN, constrain(percent, 0, 100) * 255 / 100);
 }
 
+// ---------------------------------------------------------------
+// Gehäuselicht (WS2812B)
+// ---------------------------------------------------------------
+#if LED_COUNT > 0
+static LedFade ledFade;
+static bool ledReady = false;
+
+static void ledBegin() {
+  // Alle vier Speicherblöcke: Der Treiber muss seltener nachladen, das
+  // verträgt sich besser mit dem Display. Sonst nutzt niemand RMT.
+  ledReady = rmtInit(LED_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10000000);
+  if (!ledReady) Serial.println("Gehaeuselicht: RMT nicht verfuegbar");
+}
+
+static void ledSend(LedColor c) {
+  static rmt_data_t data[LED_COUNT * 24];
+  const uint32_t grb = ((uint32_t)c.g << 16) | ((uint32_t)c.r << 8) | c.b;
+  for (int i = 0; i < LED_COUNT * 24; i++) {
+    const bool one = (grb >> (23 - i % 24)) & 1;
+    data[i].level0 = 1;
+    data[i].duration0 = one ? 8 : 4;   // je 0,1 us
+    data[i].level1 = 0;
+    data[i].duration1 = one ? 4 : 8;
+  }
+  rmtWrite(LED_PIN, data, LED_COUNT * 24, 20);
+}
+
+// Nur bei Änderungen senden, dazu alle 2 s: So verschwindet eine gestörte
+// Übertragung von selbst.
+static void ledLoop() {
+  static LedColor shown;
+  static uint32_t sentAt = 0;
+  static bool first = true;
+  if (!ledReady) return;
+  const uint32_t now = millis();
+  if (!first && now - sentAt < 20) return;
+  const LedColor c = ledFade.at(now);
+  if (!first && c == shown && now - sentAt < 2000) return;
+  first = false;
+  shown = c;
+  sentAt = now;
+  ledSend(c);
+}
+
+void boardSetLeds(uint32_t rgb, int percent) {
+  ledFade.to(ledColor(rgb, percent, LED_COUNT, LED_MAX_MA), millis());
+}
+#else
+static void ledBegin() {}
+static void ledLoop() {}
+void boardSetLeds(uint32_t, int) {}
+#endif
+
 void setup() {
   Serial.begin(115200);
   boardBegin();
@@ -128,6 +182,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(ENCODER_A_PIN), onEncoder, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ENCODER_B_PIN), onEncoder, CHANGE);
 
+  ledBegin();
   uiBegin();
   moonrakerBegin();
 
@@ -170,6 +225,7 @@ void loop() {
   }
 
   uiLoop();
+  ledLoop();
   lv_timer_handler();
   delay(3);
 }

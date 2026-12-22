@@ -52,6 +52,12 @@
 // 4 = Cyberpunk, 5 = Nostromo, 6 = LCARS, 7 = Synthwave, 8 = JARVIS
 #define DEFAULT_THEME       0
 #define DISPLAY_BRIGHTNESS  80     // Startwert in Prozent (wird danach gespeichert)
+// Gehäuselicht: WS2812B-Streifen am UART-Stecker (GND, 5V, RX -> DIN), leuchtet in der
+// Farbe des Themas. 0 LEDs = kein Streifen, dann fehlt auch der Menüpunkt.
+#define LED_COUNT           10
+#define LED_PIN             44     // RX am UART-Stecker
+#define LED_BRIGHTNESS      50     // Startwert in Prozent (wird danach gespeichert)
+#define LED_MAX_MA          200    // Obergrenze für den Strom des ganzen Streifens
 #define ENCODER_REVERSE     0      // auf 1 setzen, falls die Drehrichtung falsch ist
 #define ENCODER_FLANKS      2      // Flanken pro Rastung: 2 (gemessen am 2,1"-Board) oder 4
 #define ENCODER_DEBUG       0      // 1 = Drehgeber-Signale über USB ausgeben (115200 Baud)

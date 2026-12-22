@@ -43,7 +43,7 @@ enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, 
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
-  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, Background, ThemeSel, Speed, Flow,
+  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, LedLight, Background, ThemeSel, Speed, Flow,
   Home, ZTilt, Qgl, JogX, JogY, JogZ, MoveStep, MotorsOff,
   Preheat, HotendTemp, BedTemp, Cooldown,
   ZOffset, ZStep, ZReset, ZSave,
@@ -68,6 +68,7 @@ bool haveStatus = false;
 uint32_t lastInputAt = 0;
 uint32_t lastErrorSeq = 0;
 int brightness = DISPLAY_BRIGHTNESS;
+int ledLevel = LED_BRIGHTNESS;   // Gehäuselicht in Prozent, 0 = aus
 Preferences prefs;
 
 // Menü
@@ -452,6 +453,7 @@ void applyTheme(int t) {
   backgroundKey(t, key, sizeof(key));
   background = constrain(prefs.getInt(key, t == 0 ? DEFAULT_BACKGROUND : THEMES[t].background), 0, BG_COUNT - 1);
   applyBackground(background);
+  boardSetLeds(theme->accent, ledLevel);
 }
 
 void rememberBackground() { bgHome[strcmp(lookId, "start") ? 1 : 0] = background; }
@@ -481,6 +483,7 @@ void loadStartLook() {
 // Vorschau beim Einstellen verwerfen
 void revertEdit() {
   if (editAct == Act::Brightness) boardSetBrightness(brightness);
+  if (editAct == Act::LedLight) boardSetLeds(theme->accent, ledLevel);
   if (editAct == Act::Background) applyBackground(background);
   if (editAct == Act::ThemeSel) applyTheme(themeSel);
 }
@@ -918,6 +921,11 @@ void buildTools() {
 void addDisplayItems() {
   char buf[40];
   addItem(Act::Brightness, "Helligkeit");
+  if (LED_COUNT > 0) {
+    if (ledLevel) snprintf(buf, sizeof(buf), "Gehaeuselicht: %d %%", ledLevel);
+    else strlcpy(buf, "Gehaeuselicht: aus", sizeof(buf));
+    addItem(Act::LedLight, buf);
+  }
   snprintf(buf, sizeof(buf), "Thema: %s", THEMES[themeSel].name);
   addItem(Act::ThemeSel, buf);
   snprintf(buf, sizeof(buf), "Hintergrund: %s", BG_NAMES[background]);
@@ -1004,6 +1012,7 @@ const char *menuIcon(const MenuItem &m) {
     case Act::ChangePrinter: return LV_SYMBOL_SHUFFLE;
     case Act::WifiSetup: return LV_SYMBOL_WIFI;
     case Act::Brightness: return ICON_SUN;
+    case Act::LedLight: return LV_SYMBOL_CHARGE;
     case Act::Background: return LV_SYMBOL_IMAGE;
     case Act::ThemeSel: return LV_SYMBOL_TINT;
     case Act::Speed: return LV_SYMBOL_NEXT;
@@ -1267,11 +1276,12 @@ void renderEdit() {
   char buf[64];
   if (!editLive) {
     bool percent = editAct == Act::Fan || editAct == Act::Speed ||
-                   editAct == Act::Flow || editAct == Act::Brightness;
+                   editAct == Act::Flow || editAct == Act::Brightness || editAct == Act::LedLight;
     if (editAct == Act::MoveStep) snprintf(buf, sizeof(buf), "%g", MOVE_STEPS[editValue]);
     else if (editAct == Act::ZStep) snprintf(buf, sizeof(buf), "%g", Z_STEPS[editValue]);
     else if (editAct == Act::Background) strlcpy(buf, BG_NAMES[editValue], sizeof(buf));
     else if (editAct == Act::ThemeSel) strlcpy(buf, THEMES[editValue].name, sizeof(buf));
+    else if (editAct == Act::LedLight && editValue == 0) strlcpy(buf, "aus", sizeof(buf));
     else snprintf(buf, sizeof(buf), percent ? "%d %%" : "%d", editValue);
     setText(eValue, buf);
 
@@ -1353,6 +1363,11 @@ void showEdit(Act a, int arg = 0) {
       title = "Helligkeit"; unit = "Display";
       editMin = 10; editMax = 100; editStep = 5;
       editValue = brightness;
+      break;
+    case Act::LedLight:
+      title = "Gehaeuselicht"; unit = "Farbe vom Thema";
+      editMin = 0; editMax = 100; editStep = 10;
+      editValue = ledLevel;
       break;
     case Act::Background:
       title = "Hintergrund"; unit = menuId == MenuId::Device ? "Startbildschirm" : sessionName;
@@ -1441,6 +1456,11 @@ void sendEdit() {
       brightness = editValue;
       prefs.putInt("bright", brightness);
       toast("Helligkeit gespeichert", COL_OK, 1500);
+      return;
+    case Act::LedLight:
+      ledLevel = editValue;
+      prefs.putInt("leds", ledLevel);
+      toast("Gehaeuselicht gespeichert", COL_OK, 1500);
       return;
     case Act::Background:
       background = editValue;
@@ -1680,6 +1700,7 @@ void wakeDisplay() {
   if (!chooserDimmed) return;
   chooserDimmed = false;
   boardSetBrightness(brightness);
+  boardSetLeds(theme->accent, ledLevel);
 }
 
 const char *foundStateText(const FoundPrinter &p, char *buf, size_t len) {
@@ -2342,6 +2363,7 @@ void uiBegin() {
   prefs.begin("knob", false);
   brightness = constrain(prefs.getInt("bright", DISPLAY_BRIGHTNESS), 10, 100);
   boardSetBrightness(brightness);
+  ledLevel = constrain(prefs.getInt("leds", LED_BRIGHTNESS), 0, 100);
 
   buildScreens();
 
@@ -2397,6 +2419,7 @@ void uiRotate(int detents) {
       } else {
         editValue = constrain(editValue + detents * editStep, editMin, editMax);
         if (editAct == Act::Brightness) boardSetBrightness(editValue);
+        if (editAct == Act::LedLight) boardSetLeds(theme->accent, editValue);
         if (editAct == Act::Background) applyBackground(editValue);
         if (editAct == Act::ThemeSel && &THEMES[editValue] != theme) {
           const int v = editValue;
@@ -2620,6 +2643,7 @@ void uiLoop() {
   if (view == View::Chooser && !chooserDimmed && now - lastInputAt > CHOOSER_DARK_MS) {
     chooserDimmed = true;
     boardSetBrightness(0);
+    boardSetLeds(theme->accent, 0);
   }
 
   if (view != View::Status && view != View::Setup && view != View::Chooser &&

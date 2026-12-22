@@ -25,7 +25,8 @@ Release einen datierten Abschnitt.
   und die Druckerauswahl wählbar. Das Bed Mesh lässt sich
   als Farbkarte anzeigen. Hat der Drucker mehrere Werkzeuge, zeigt sie diese an
   und kann sie wechseln und parken. Das Bild einer in Moonraker eingetragenen
-  Webcam zeigt sie ebenfalls. Drucker findet sie
+  Webcam zeigt sie ebenfalls. Ein WS2812B-Streifen im Gehäuse kann in der Farbe
+  des Themas leuchten (noch nicht mit echtem Streifen getestet). Drucker findet sie
   selbst im Netz, das WLAN richtet man im Browser ein. „Objekt abbrechen“, die Wahl zwischen mehreren Mesh-Profilen, das Tempo
   beim Bewegen und die Info-Seite fehlen noch. Die Druckerbefehle (Heizen,
   Homing, Druckstart usw.) sind noch nicht am Drucker getestet.

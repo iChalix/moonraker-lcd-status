@@ -40,7 +40,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
-| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Thema, Hintergrund | immer |
+| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Gehäuselicht, Thema, Hintergrund | immer |
 
 **Werkzeuge:** Das Display erkennt Werkzeugwechsler an den Makros `T0`, `T1`, …
 und mehrere Extruder an `[extruder1]` usw., höchstens acht. Welches Werkzeug am
@@ -95,7 +95,7 @@ Nach dem Start zeigt das Display alle Drucker im Netz, im Kreis um den Rand
 angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
 „blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
 Fortschrittsring) oder arbeitet, orange heizt auf oder pausiert, rot Fehler, grau Klipper aus oder
-gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit,
+gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit, Gehäuselicht,
 Thema und Hintergrund der Druckerauswahl und **WLAN einrichten** (mit Rückfrage). In der
 Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 
@@ -218,6 +218,27 @@ Zeigt der Knopf in die falsche Richtung, setze `ENCODER_REVERSE` auf `1`.
 Display per USB-C anschließen, Port wählen, Hochladen. Klappt das nicht:
 BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 
+## Gehäuselicht (optional)
+
+Ein WS2812B-Streifen im Gehäuse leuchtet in der Farbe des Themas, auch schon in
+der Vorschau. Unter **System → Gehäuselicht** lässt er sich in 10er-Schritten
+dimmen oder ausschalten; wird die Druckerauswahl dunkel, geht er mit aus.
+
+| Stecker „UART“ | Streifen |
+|---|---|
+| GND | GND |
+| 5V | 5V |
+| RX | DIN, dazu 1 kΩ zwischen DIN und 5V |
+| TX | bleibt frei |
+
+- `LED_COUNT` in `config.h` auf die Anzahl der LEDs setzen. `0` heißt: kein
+  Streifen, dann fehlt auch der Menüpunkt und der Pin bleibt frei.
+- Der Strom des ganzen Streifens bleibt rechnerisch unter `LED_MAX_MA`
+  (200 mA), weil er aus derselben USB-Buchse kommt wie der des Displays.
+- Auf der Platine sitzt ein Pegelwandler auf 5 V, laut Elecrows Schaltplan aber
+  nur mit 10 kΩ nach 5 V. Der zusätzliche Widerstand macht die Flanken steiler.
+- Noch nicht mit einem echten Streifen getestet.
+
 ## Hinweise
 
 - **Drehgeber:** Der Knopf des 2,1"-Boards rastet nach 2 Signalwechseln ein,
@@ -263,5 +284,6 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 | `HttpDate.h` | Uhrzeit aus Moonrakers Antwort lesen |
 | `Themes.h` | Themen: Farben, Formen, Hintergrund |
 | `Background.h` | Hintergrundbilder berechnen |
+| `Leds.h` | Gehäuselicht: Farbe, Strombegrenzung, Übergänge |
 | `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |
 | `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |

@@ -12,3 +12,4 @@ void uiLoop();
 
 // In KlipperKnob.ino umgesetzt
 void boardSetBrightness(int percent);
+void boardSetLeds(uint32_t rgb, int percent);   // Gehäuselicht, 0 = aus
