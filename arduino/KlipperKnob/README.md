@@ -1,0 +1,204 @@
+# KlipperKnob
+
+Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow CrowPanel 2.1" ESP32-S3 Rotary Display (480×480).
+
+## Was es kann
+
+**Statusanzeige**
+- Fortschrittsring am Displayrand, Prozent, Dateiname, Restzeit
+- Hotend- und Bett-Temperatur (Ist / Ziel)
+- Zustand von WLAN, Moonraker und Klipper
+
+**Menü** (Aufbau wie im LCD-Projekt, zeigt nur, was gerade möglich ist)
+
+Die Einträge stehen als Kreise am Rand, mit Symbol oder Kürzel, der erste
+oben. In der Mitte stehen Name und Wert des gewählten Eintrags, z. B.
+„Hotend“ / „200 C“; sie zoomen bei jeder neuen Auswahl aus dessen Kreis
+heraus. Das Drehen läuft endlos im Kreis, hinter dem letzten Eintrag kommt
+wieder der erste (auch in der Druckerauswahl). Drehen wählt, Klick öffnet, langes Drücken geht eine
+Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
+
+| Eintrag | Inhalt | wann |
+|---|---|---|
+| Zurück | | immer |
+| Not-Aus | mit Rückfrage „Sicher?“, Nein vorgewählt | Klipper bereit |
+| Pause / Fortsetzen / Abbrechen | Abbrechen mit Rückfrage | beim Druck |
+| Firmware-Neustart | | Klipper gestoppt |
+| Drucken › | neueste G-Code-Dateien, Start mit Rückfrage | ohne Druck |
+| Homing › | Alle Achsen, X und Y, X, Y, Z; Z-Tilt bzw. Gantry ausrichten, falls vorhanden („(ok)“ = schon ausgerichtet) | ohne Druck |
+| Achsen bewegen › | X, Y, Z live bewegen (nach dem Homing), Schritt 0,1/1/10 mm, Motoren aus | ohne Druck |
+| Heizen › | PLA/PETG (ohne Druck), Hotend und Bett einstellen (bis `max_temp`), Abkühlen | Klipper bereit |
+| Z-Offset › | Babystepping live, Schritt 0,005–0,1 mm, Zurücksetzen, Speichern (`Z_OFFSET_APPLY_PROBE`/`_ENDSTOP` + `SAVE_CONFIG`, mit Rückfrage, ohne Druck) | Klipper bereit |
+| Bed Mesh › | Kalibrieren, Profil „default“ laden, Mesh löschen, Speichern | ohne Druck, mit `[bed_mesh]` |
+| Lüfter › | Bauteillüfter und jeder `[fan_generic]` in 10-%-Schritten | Klipper bereit |
+| Tempo, Flussrate | M220 / M221 | beim Druck |
+| Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
+| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit | immer |
+
+Was der Drucker kann (Z-Tilt, Mesh, Lüfter, Makros, Sonde, Temperaturgrenzen),
+liest das Display beim Verbinden aus Klipper. Noch nicht übernommen aus dem
+LCD-Projekt: „Objekt abbrechen“, mehrere Mesh-Profile, Tempo beim Bewegen und
+die Info-Seite mit den Versionen.
+
+**Druckerauswahl** (wie beim WLAN-Display des LCD-Projekts)
+Nach dem Start zeigt das Display alle Drucker im Netz, im Kreis um den Rand
+angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
+„blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
+Fortschrittsring), orange pausiert, rot Fehler, grau Klipper aus oder
+gesperrt. Der letzte Kreis mit WLAN-Symbol ist **WLAN einrichten**. In der
+Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
+
+| Eingabe | Wirkung |
+|---|---|
+| Drehen | nächster Drucker im Kreis |
+| Klick | verbinden |
+| Lang drücken | Netz sofort neu durchsuchen |
+
+- Gesucht wird, solange die Auswahl offen ist: Den Zustand aller Drucker fragt
+  das Display alle 2,5 s ab, per mDNS fragt es alle 30 s, das Netz durchsucht
+  es (Port 7125, etwa 10–20 s) einmal pro Start und bei langem Drücken.
+  Ein Drucker, der 15 s nicht antwortet, verschwindet aus dem Kreis.
+- Gefundene Drucker merkt sich das Display; beim nächsten Start sind sie
+  sofort da. Der zuletzt gewählte ist vorausgewählt.
+- **Langes Drücken auf der Statusanzeige** führt zurück zur Auswahl, auch
+  während eines Drucks. Der Drucker druckt dabei einfach weiter.
+- Antwortet der gewählte Drucker 15 s lang nicht (Pi aus, WLAN weg), geht
+  das Display zurück zur Auswahl.
+- Wird die Auswahl 30 s nicht bedient, schaltet das Display dunkel. Die
+  erste Eingabe macht es nur wieder hell, ohne etwas auszuwählen.
+- Den Namen liefert Moonraker. Läuft Klipper nicht („Klipper aus“), fragt
+  das Display den Router per Rückwärts-DNS, z. B. 192.168.1.50 → „drucker2“.
+  Kennt der Router den Namen auch nicht, steht die IP da.
+- „gesperrt“: Moonraker lässt das Display nicht zu, dann fehlt es bei
+  `trusted_clients`.
+
+**WLAN-Einrichtung**
+Ohne gespeichertes WLAN öffnet das Display ein eigenes, offenes WLAN
+`KlipperKnob-XXXX`. Verbinde dich mit dem Handy, dann öffnet sich die
+Einrichtungsseite von selbst, sonst `192.168.4.1` im Browser aufrufen. Dort
+wählst du dein Netz, gibst das Passwort ein und speicherst. Das Display
+startet neu und verbindet sich.
+- Über den Kreis **WLAN einrichten** in der Druckerauswahl (langes Drücken auf der Statusanzeige) lässt sich das jederzeit wiederholen.
+  Langes Drücken bricht ab, dann verbindet sich das Display wieder mit dem
+  gespeicherten Netz.
+- Ist das gespeicherte WLAN eine Minute lang nicht erreichbar, öffnet sich die
+  Einrichtung von selbst. Nutzt sie niemand, startet das Display nach drei
+  Minuten neu und versucht es wieder, z. B. wenn der Router nur kurz aus war.
+
+Abbrechen, Not-Aus, Firmware-Neustart und Druckstart fragen nach, mit „Nein“
+als Vorauswahl. Fehlermeldungen von Klipper (z. B. „Must home axis first“)
+erscheinen als rote Einblendung.
+
+## Bedienung
+
+| Aktion | Wirkung |
+|---|---|
+| Drehen | Auswahl oder Wert ändern |
+| Drücken oder Tippen | Öffnen / Bestätigen |
+| Lang drücken (0,7 s) | Zurück / Abbrechen; auf der Statusanzeige: Drucker wechseln |
+| 30 s nichts tun | Zurück zur Statusanzeige |
+
+## 1. Arduino IDE einrichten
+
+1. **Arduino IDE 2** installieren.
+2. Unter *Boardverwalter* **esp32 von Espressif** in Version **3.x** installieren
+   (Elecrows Beispiele nutzen die 3er-API).
+3. Bibliotheken aus Elecrows Repo übernehmen: den Inhalt von
+   [`example/Arduino/libraries`](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/Arduino/libraries)
+   nach `~/Documents/Arduino/libraries` kopieren. Das sind LVGL 9.1.0 mit passender
+   `lv_conf.h`, GFX Library for Arduino 1.6.7, Adafruit CST8XX, Adafruit BusIO und PCF8574.
+   Die `lv_conf.h` muss direkt im Ordner `libraries` liegen, neben dem Ordner `lvgl`.
+4. Über die Bibliotheksverwaltung **ArduinoJson** Version 7 installieren.
+
+Andere LVGL-Versionen als 9.1 können Kompilierfehler auslösen.
+
+**Optional, empfohlen:** In `libraries/lv_conf.h` die Zeile
+`#define LV_USE_QRCODE 0` auf `1` ändern. Dann zeigt der Einrichtungsbildschirm
+einen QR-Code, und die Handykamera verbindet sich direkt mit dem
+Einrichtungs-WLAN.
+
+## 2. Board-Einstellungen
+
+| Einstellung | Wert |
+|---|---|
+| Board | ESP32S3 Dev Module |
+| Flash Size | 16MB (128Mb) |
+| PSRAM | OPI PSRAM |
+| Partition Scheme | Huge APP (3MB No OTA/1MB SPIFFS) |
+| USB CDC On Boot | Enabled |
+| Upload Speed | 921600 |
+
+## 3. config.h (optional)
+
+Nichts ist Pflicht, WLAN und Drucker richtest du am Display ein. Wer möchte,
+kann WLAN und Drucker-IP trotzdem fest eintragen. Was im Display gespeichert
+ist, hat Vorrang. Temperaturen und Schrittweiten lassen sich dort ebenfalls
+ändern. Zeigt der Knopf in die falsche Richtung, setze `ENCODER_REVERSE` auf `1`.
+
+## 4. Klipper/Moonraker prüfen
+
+- **Zugriff:** Das Display muss Moonraker ansprechen dürfen. Entweder in
+  `moonraker.conf` unter `[authorization]` das Heimnetz bei `trusted_clients`
+  eintragen (z. B. `192.168.1.0/24`) oder den API-Key in `config.h` eintragen.
+  Fehlt beides, zeigt das Display „keine Berechtigung“.
+- **Pause/Fortsetzen/Abbrechen** brauchen `[pause_resume]` und die Makros
+  `PAUSE`, `RESUME` und `CANCEL_PRINT`. Wer Mainsail oder Fluidd nutzt, hat sie
+  meist schon über `mainsail.cfg` oder `fluidd.cfg`.
+- Den **Lüfter** liest das Display aus der Sektion `[fan]`.
+- **Schnellere Druckersuche:** Mit `[zeroconf]` in `moonraker.conf` meldet
+  sich Moonraker per mDNS und wird sofort gefunden. Ohne diese Sektion findet
+  ihn der Netzscan trotzdem, nur langsamer.
+- Ein Drucker mit „gesperrt“ wurde gefunden, lässt das Display aber nicht
+  zu. Dann fehlt der Eintrag bei `trusted_clients`.
+
+## Erster Start
+
+1. Das Display zeigt „WLAN einrichten“. Mit dem Handy das WLAN
+   `KlipperKnob-XXXX` wählen bzw. den QR-Code scannen, Heimnetz und Passwort
+   eintragen.
+2. Nach dem Neustart erscheint die Druckerauswahl, die Drucker tauchen nach
+   und nach im Kreis auf.
+3. Zum Drucker drehen und klicken, fertig.
+
+## 5. Hochladen
+
+Display per USB-C anschließen, Port wählen, Hochladen. Klappt das nicht:
+BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
+
+## Hinweise
+
+- **Drehgeber:** Der Knopf des 2,1"-Boards rastet nach 2 Signalwechseln ein,
+  nicht nach 4 wie in Elecrows Beispiel, und dreht dort andersherum. Beides ist
+  gemessen und eingestellt (`ENCODER_FLANKS 2`). Ein Schritt zählt erst in einer
+  Raststellung, Wackeln ergibt keinen Schritt. Springt der Knopf bei einem
+  anderen Board zwei Einträge oder keinen, `ENCODER_FLANKS` auf 4 setzen; mit
+  `ENCODER_DEBUG 1` gibt das Display die Signale über USB aus.
+- Menü und Druckerauswahl laufen endlos im Kreis; nur die Dateiliste bleibt am Anfang und Ende stehen.
+- Die Standardschrift kennt keine Umlaute und kein Gradzeichen. Deshalb steht
+  auf dem Display „Luefter“ und „C“.
+- Die Restzeit wird aus Fortschritt und bisheriger Druckzeit geschätzt.
+  Am Anfang eines Drucks schwankt sie stark.
+- Das Display ist ein Bediengerät, keine Sicherheitseinrichtung. Der echte
+  Notaus bleibt der Netzschalter.
+- Das Einrichtungs-WLAN ist offen (ohne Passwort), damit die Einrichtung
+  einfach bleibt. Es ist nur offen, solange die Einrichtung läuft.
+- Der Netzscan durchsucht nur das eigene /24-Netz, also die letzten drei
+  Ziffern der IP-Adresse. Das passt für fast alle Heimnetze.
+- **Farben:** Rot und Blau sind in `Board21.h` gegenüber Elecrows Beispiel
+  getauscht, sonst erscheint Rot als Blau und Blau als Orange.
+- Getestet auf dem Display: Start, WLAN-Einrichtung, Druckerauswahl mit zwei
+  Druckern, Menü, Farben und Drehgeber (ESP32-Kern 3.3.13, mit QR-Code).
+  Kompiliert auch ohne QR-Code. Noch nicht am Drucker geprüft sind die
+  Befehle selbst (Heizen, Homing, Bewegen, Druckstart, Not-Aus usw.).
+
+## Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `KlipperKnob.ino` | Start, Drehgeber, Knopf, Touch |
+| `config.h` | Deine Einstellungen |
+| `Board21.h` | Display-Hardware (Pins und Timing aus Elecrows Beispiel, Rot/Blau getauscht) |
+| `Moonraker.cpp/.h` | WLAN, Moonraker-API und Druckersuche in eigenem Task |
+| `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
+| `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |
+| `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |

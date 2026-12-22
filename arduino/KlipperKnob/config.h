@@ -1,0 +1,50 @@
+#pragma once
+// ================================================================
+//  KlipperKnob – Einstellungen
+//  Nur diese Datei musst du anpassen.
+// ================================================================
+
+// ---- WLAN (optional) -------------------------------------------
+// Leer lassen: Beim ersten Start öffnet das Display das WLAN
+// "KlipperKnob-XXXX", darüber richtest du dein Heimnetz im Browser ein.
+// Im Display gespeicherte Daten haben immer Vorrang vor diesen Werten.
+#define WIFI_SSID         ""
+#define WIFI_PASSWORD     ""
+
+// ---- Moonraker -------------------------------------------------
+// Leer lassen: Das Display sucht Drucker im Netz und bietet sie zur Auswahl an.
+// Eine im Display getroffene Auswahl hat Vorrang vor diesem Wert.
+#define MOONRAKER_HOST    ""
+#define MOONRAKER_PORT    7125
+// Nur nötig, wenn das Display nicht in [authorization] trusted_clients
+// steht. Den Schlüssel zeigt Mainsail/Fluidd unter "API Key".
+#define MOONRAKER_API_KEY ""
+
+// Wie oft der Druckerstatus abgefragt wird.
+#define POLL_INTERVAL_MS  1000
+
+// ---- Drucker (Anycubic i3 Mega) --------------------------------
+// Obergrenzen im Menü. Klipper prüft zusätzlich max_temp aus printer.cfg.
+#define MAX_HOTEND_TEMP   260
+#define MAX_BED_TEMP      100
+
+#define PREHEAT_PLA_HOTEND   200
+#define PREHEAT_PLA_BED       60
+#define PREHEAT_PETG_HOTEND  235
+#define PREHEAT_PETG_BED      80
+
+// Schrittweiten pro Rastung des Drehknopfs
+#define JOG_STEP_XY       1.0f    // mm
+#define JOG_STEP_Z        0.1f    // mm
+#define JOG_FEED_XY       3000    // mm/min
+#define JOG_FEED_Z        600     // mm/min
+#define BABYSTEP_MM       0.01f   // Z-Offset während des Drucks
+
+// ---- Bedienung -------------------------------------------------
+#define DISPLAY_BRIGHTNESS  80     // Startwert in Prozent (wird danach gespeichert)
+#define ENCODER_REVERSE     0      // auf 1 setzen, falls die Drehrichtung falsch ist
+#define ENCODER_FLANKS      2      // Flanken pro Rastung: 2 (gemessen am 2,1"-Board) oder 4
+#define ENCODER_DEBUG       0      // 1 = Drehgeber-Signale über USB ausgeben (115200 Baud)
+#define LONG_PRESS_MS       700    // langer Druck = zurück
+#define MENU_TIMEOUT_MS     30000  // ohne Eingabe zurück zur Statusanzeige
+#define LIVE_SEND_MS        200    // Live-Befehle (Bewegen, Z-Offset) bündeln

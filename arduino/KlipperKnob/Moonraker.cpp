@@ -1,0 +1,956 @@
+// Moonraker-Anbindung über die HTTP-API.
+// Läuft komplett in einem eigenen FreeRTOS-Task, damit die Oberfläche
+// nie auf das Netzwerk warten muss.
+
+#include "Moonraker.h"
+#include "WifiSetup.h"
+#include "config.h"
+
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <HTTPClient.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <ArduinoJson.h>
+#include <lwip/sockets.h>
+#include <algorithm>
+#include <vector>
+
+namespace {
+
+enum class CmdType : uint8_t {
+  Gcode, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart, StartPrint, ListFiles,
+  Chooser, SelectPrinter, WifiSetup, Post
+};
+
+struct Command {
+  CmdType type;
+  uint16_t port;
+  char arg[160];
+};
+
+QueueHandle_t queue = nullptr;
+SemaphoreHandle_t mutex = nullptr;
+PrinterStatus shared;
+FileList sharedFiles;
+Discovery sharedDisc;
+
+// Gewählter Drucker. Nur der Netzwerk-Task liest und schreibt diese Werte.
+char curHost[48] = "";
+uint16_t curPort = MOONRAKER_PORT;
+Preferences prefs;
+bool mdnsStarted = false;
+bool capsWanted = true;     // Fähigkeiten des Druckers neu lesen
+String fanQuery;            // "&fan_generic%20name=speed" je Lüfter
+
+// Nur die Felder, die das Display braucht. Das hält die Antwort klein.
+const char *STATUS_QUERY =
+  "/printer/objects/query"
+  "?webhooks=state,state_message"
+  "&print_stats=state,filename,print_duration,message"
+  "&virtual_sdcard=progress"
+  "&display_status=progress"
+  "&extruder=temperature,target"
+  "&heater_bed=temperature,target"
+  "&gcode_move=speed_factor,extrude_factor,homing_origin"
+  "&fan=speed"
+  "&toolhead=homed_axes"
+  "&bed_mesh=profile_name"
+  "&z_tilt=applied"
+  "&quad_gantry_level=applied";
+
+struct Lock {
+  Lock() { xSemaphoreTake(mutex, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(mutex); }
+};
+
+void setError(const char *msg) {
+  Lock l;
+  strlcpy(shared.lastError, msg, sizeof(shared.lastError));
+  shared.errorSeq++;
+}
+
+void beginRequestTo(HTTPClient &http, const char *host, uint16_t port,
+                    const char *path, uint16_t timeoutMs) {
+  String url = String("http://") + host + ":" + String(port) + path;
+  http.begin(url);
+  http.setConnectTimeout(2000);
+  http.setTimeout(timeoutMs);
+  if (MOONRAKER_API_KEY[0] != '\0') {
+    http.addHeader("X-Api-Key", MOONRAKER_API_KEY);
+  }
+}
+
+void beginRequest(HTTPClient &http, const char *path, uint16_t timeoutMs) {
+  beginRequestTo(http, curHost, curPort, path, timeoutMs);
+}
+
+// Holt die Fehlermeldung aus Moonrakers Antwort, z. B. "Must home axis first".
+void reportHttpError(HTTPClient &http, int code, const char *what) {
+  char msg[96];
+  if (code > 0) {
+    String body = http.getString();
+    JsonDocument doc;
+    if (!deserializeJson(doc, body)) {
+      const char *m = doc["error"]["message"] | "";
+      if (m[0]) {
+        setError(m);
+        return;
+      }
+    }
+    if (code == 401 || code == 403) {
+      snprintf(msg, sizeof(msg), "%s: keine Berechtigung (trusted_clients/API-Key)", what);
+    } else {
+      snprintf(msg, sizeof(msg), "%s: HTTP %d", what, code);
+    }
+  } else {
+    snprintf(msg, sizeof(msg), "%s: %s", what, HTTPClient::errorToString(code).c_str());
+  }
+  setError(msg);
+}
+
+// POST mit optionalem JSON-Feld. G-Code-Befehle wie G28 antworten erst,
+// wenn sie fertig sind. Ein Timeout heißt dann nur "läuft noch", kein Fehler.
+bool post(const char *path, const char *key, const char *value,
+          uint16_t timeoutMs, const char *what) {
+  String body = "{}";
+  if (key) {
+    JsonDocument d;
+    d[key] = value;
+    body = "";
+    serializeJson(d, body);
+  }
+
+  HTTPClient http;
+  beginRequest(http, path, timeoutMs);
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(body);
+  bool ok = code == 200 || code == HTTPC_ERROR_READ_TIMEOUT;
+  if (!ok) reportHttpError(http, code, what);
+  http.end();
+  return ok;
+}
+
+KlippyState parseKlippy(const char *s) {
+  if (!strcmp(s, "ready")) return KlippyState::Ready;
+  if (!strcmp(s, "startup")) return KlippyState::Startup;
+  if (!strcmp(s, "shutdown")) return KlippyState::Shutdown;
+  if (!strcmp(s, "error")) return KlippyState::Error;
+  return KlippyState::Offline;
+}
+
+PrintState parsePrint(const char *s) {
+  if (!strcmp(s, "standby")) return PrintState::Standby;
+  if (!strcmp(s, "printing")) return PrintState::Printing;
+  if (!strcmp(s, "paused")) return PrintState::Paused;
+  if (!strcmp(s, "complete")) return PrintState::Complete;
+  if (!strcmp(s, "cancelled")) return PrintState::Cancelled;
+  if (!strcmp(s, "error")) return PrintState::Error;
+  return PrintState::Unknown;
+}
+
+void markOffline() {
+  Lock l;
+  shared.apiOk = false;
+  shared.klippy = KlippyState::Offline;
+  shared.print = PrintState::Unknown;
+}
+
+// Wenn Klipper nicht bereit ist, liefert objects/query einen Fehler.
+// /server/info verrät dann trotzdem, was los ist.
+void pollServerInfo() {
+  HTTPClient http;
+  beginRequest(http, "/server/info", 2500);
+  int code = http.GET();
+  if (code != 200) {
+    http.end();
+    markOffline();
+    return;
+  }
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, http.getString());
+  http.end();
+  if (err) {
+    markOffline();
+    return;
+  }
+  Lock l;
+  shared.apiOk = true;
+  shared.klippy = parseKlippy(doc["result"]["klippy_state"] | "disconnected");
+  shared.print = PrintState::Unknown;
+}
+
+// Liest, was der Drucker kann: Objekte (Z-Tilt, Mesh, Lüfter, Makros) und
+// einige Werte aus der printer.cfg. Wie im LCD-Projekt.
+void loadCaps() {
+  bool zTilt = false, qgl = false, mesh = false, loadM = false, unloadM = false;
+  int fans = 0;
+  char fanNames[PrinterStatus::MAX_FANS][24] = {};
+  {
+    HTTPClient http;
+    beginRequest(http, "/printer/objects/list", 3000);
+    if (http.GET() != 200) { http.end(); return; }
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, http.getString());
+    http.end();
+    if (err) return;
+    for (const char *o : doc["result"]["objects"].as<JsonArray>()) {
+      if (!o) continue;
+      if (!strcmp(o, "z_tilt")) zTilt = true;
+      else if (!strcmp(o, "quad_gantry_level")) qgl = true;
+      else if (!strcmp(o, "bed_mesh")) mesh = true;
+      else if (!strcasecmp(o, "gcode_macro LOAD_FILAMENT")) loadM = true;
+      else if (!strcasecmp(o, "gcode_macro UNLOAD_FILAMENT")) unloadM = true;
+      else if (!strncmp(o, "fan_generic ", 12) && fans < PrinterStatus::MAX_FANS) {
+        strlcpy(fanNames[fans++], o + 12, sizeof(fanNames[0]));
+      }
+    }
+  }
+
+  // Aus der printer.cfg nur die wenigen Werte filtern, die Antwort ist groß.
+  bool probe = false;
+  int maxHot = MAX_HOTEND_TEMP, maxBed = MAX_BED_TEMP, minExt = 170;
+  float chunk = 50;
+  {
+    HTTPClient http;
+    beginRequest(http, "/printer/objects/query?configfile=settings", 5000);
+    http.useHTTP10(true);
+    if (http.GET() == 200) {
+      JsonDocument filter;
+      JsonObject f = filter["result"]["status"]["configfile"]["settings"].to<JsonObject>();
+      f["stepper_z"]["endstop_pin"] = true;
+      f["extruder"]["max_temp"] = true;
+      f["extruder"]["min_extrude_temp"] = true;
+      f["extruder"]["max_extrude_only_distance"] = true;
+      f["heater_bed"]["max_temp"] = true;
+      JsonDocument doc;
+      if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) {
+        JsonObject s = doc["result"]["status"]["configfile"]["settings"];
+        String pin = s["stepper_z"]["endstop_pin"] | "";
+        pin.replace(" ", "");
+        pin.toLowerCase();
+        probe = pin.startsWith("probe:");
+        maxHot = (int)(s["extruder"]["max_temp"] | (float)MAX_HOTEND_TEMP);
+        maxBed = (int)(s["heater_bed"]["max_temp"] | (float)MAX_BED_TEMP);
+        minExt = (int)(s["extruder"]["min_extrude_temp"] | 170.0f);
+        chunk = s["extruder"]["max_extrude_only_distance"] | 50.0f;
+        if (chunk <= 0) chunk = 50;
+      }
+    }
+    http.end();
+  }
+
+  fanQuery = "";
+  for (int i = 0; i < fans; i++) {
+    String n = fanNames[i];
+    n.replace(" ", "%20");
+    fanQuery += "&fan_generic%20" + n + "=speed";
+  }
+
+  Lock l;
+  shared.capsLoaded = true;
+  shared.hasZTilt = zTilt;
+  shared.hasQgl = qgl;
+  shared.hasBedMesh = mesh;
+  shared.hasLoadMacro = loadM;
+  shared.hasUnloadMacro = unloadM;
+  shared.zProbe = probe;
+  shared.maxHotend = maxHot;
+  shared.maxBed = maxBed;
+  shared.minExtrude = minExt;
+  shared.extrudeChunk = chunk;
+  shared.fanCount = fans;
+  memcpy(shared.fanNames, fanNames, sizeof(fanNames));
+  capsWanted = false;
+}
+
+void pollStatus() {
+  HTTPClient http;
+  String query = String(STATUS_QUERY) + fanQuery;
+  beginRequest(http, query.c_str(), 2500);
+  int code = http.GET();
+  if (code != 200) {
+    http.end();
+    pollServerInfo();
+    return;
+  }
+
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, http.getString());
+  http.end();
+  if (err) {
+    markOffline();
+    return;
+  }
+
+  JsonObject s = doc["result"]["status"];
+  float progress = s["display_status"]["progress"] | (s["virtual_sdcard"]["progress"] | 0.0f);
+
+  Lock l;
+  shared.apiOk = true;
+  shared.klippy = parseKlippy(s["webhooks"]["state"] | "ready");
+  shared.print = parsePrint(s["print_stats"]["state"] | "standby");
+  shared.hotend = s["extruder"]["temperature"] | 0.0f;
+  shared.hotendTarget = s["extruder"]["target"] | 0.0f;
+  shared.bed = s["heater_bed"]["temperature"] | 0.0f;
+  shared.bedTarget = s["heater_bed"]["target"] | 0.0f;
+  shared.progress = progress;
+  shared.printDuration = s["print_stats"]["print_duration"] | 0.0f;
+  shared.speedFactor = s["gcode_move"]["speed_factor"] | 1.0f;
+  shared.extrudeFactor = s["gcode_move"]["extrude_factor"] | 1.0f;
+  shared.zOffset = s["gcode_move"]["homing_origin"][2] | 0.0f;
+  shared.fanSpeed = s["fan"]["speed"] | 0.0f;
+  strlcpy(shared.homedAxes, s["toolhead"]["homed_axes"] | "", sizeof(shared.homedAxes));
+  strlcpy(shared.meshProfile, s["bed_mesh"]["profile_name"] | "", sizeof(shared.meshProfile));
+  shared.zTiltApplied = s["z_tilt"]["applied"] | false;
+  shared.qglApplied = s["quad_gantry_level"]["applied"] | false;
+  for (int i = 0; i < shared.fanCount; i++) {
+    String key = String("fan_generic ") + shared.fanNames[i];
+    shared.fanSpeeds[i] = s[key]["speed"] | 0.0f;
+  }
+  strlcpy(shared.filename, s["print_stats"]["filename"] | "", sizeof(shared.filename));
+  // Ist Klipper nicht bereit, erklärt webhooks.state_message den Grund.
+  const char *msg = shared.klippy == KlippyState::Ready
+                      ? (s["print_stats"]["message"] | "")
+                      : (s["webhooks"]["state_message"] | "");
+  strlcpy(shared.message, msg, sizeof(shared.message));
+}
+
+void fetchFiles() {
+  {
+    Lock l;
+    sharedFiles.loading = true;
+  }
+
+  // Statt FileList auf den Stack zu legen, wird direkt sortiert und
+  // anschließend unter dem Mutex kopiert.
+  std::vector<std::pair<double, String>> found;
+  bool ok = false;
+
+  HTTPClient http;
+  beginRequest(http, "/server/files/list?root=gcodes", 6000);
+  http.useHTTP10(true);  // kein Chunked-Encoding, damit getStream() funktioniert
+  int code = http.GET();
+  if (code == 200) {
+    JsonDocument filter;
+    filter["result"][0]["path"] = true;
+    filter["result"][0]["modified"] = true;
+
+    JsonDocument doc;
+    DeserializationError err =
+      deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+    if (!err) {
+      ok = true;
+      for (JsonObject f : doc["result"].as<JsonArray>()) {
+        const char *p = f["path"] | "";
+        // Zu lange Pfade überspringen, ein abgeschnittener Pfad ließe sich nicht drucken.
+        if (p[0] && strlen(p) < sizeof(sharedFiles.paths[0])) {
+          found.emplace_back(f["modified"] | 0.0, String(p));
+        }
+      }
+      std::sort(found.begin(), found.end(),
+                [](const auto &a, const auto &b) { return a.first > b.first; });
+    } else {
+      setError("Dateiliste nicht lesbar");
+    }
+  } else {
+    reportHttpError(http, code, "Dateiliste");
+  }
+  http.end();
+
+  Lock l;
+  sharedFiles.loading = false;
+  sharedFiles.ok = ok;
+  sharedFiles.count = 0;
+  for (const auto &f : found) {
+    if (sharedFiles.count >= MAX_FILES) break;
+    strlcpy(sharedFiles.paths[sharedFiles.count++], f.second.c_str(), sizeof(sharedFiles.paths[0]));
+  }
+  sharedFiles.seq++;
+}
+
+// ---------------------------------------------------------------
+// Druckerauswahl: Suche im Hintergrund, solange die Auswahl offen ist
+// (wie die Auswahl des WLAN-Displays im LCD-Projekt)
+// ---------------------------------------------------------------
+constexpr int MAX_CANDIDATES = 16;
+constexpr uint32_t REFRESH_MS = 2500;        // Zustand aller Drucker abfragen
+constexpr uint32_t MDNS_MS = 30000;          // mDNS-Rundfrage
+constexpr uint32_t PRINTER_TIMEOUT = 15000;  // so lange ohne Antwort: aus der Liste
+
+struct Candidate {
+  char host[16];
+  uint16_t port;
+  char name[32];       // Hostname, einmal geholt
+  bool known;          // hat schon als Moonraker geantwortet (wird gespeichert)
+  bool valid;          // steht gerade in der Liste
+  bool dnsTried;       // Router schon nach dem Namen gefragt
+  FoundPrinter info;
+};
+Candidate cands[MAX_CANDIDATES];
+int candCount = 0;
+bool chooserActive = false;
+bool needScan = false;
+bool scannedOnce = false;
+uint32_t lastRefresh = 0;
+uint32_t lastMdns = 0;
+String knownSaved;
+
+// Ein Befehl wartet (z. B. Auswahl): lange Abläufe abbrechen
+bool commandWaiting() { return uxQueueMessagesWaiting(queue) > 0; }
+
+void addCandidate(const char *host, uint16_t port) {
+  if (!host[0]) return;
+  for (int i = 0; i < candCount; i++) {
+    if (!strcmp(cands[i].host, host) && cands[i].port == port) return;
+  }
+  if (candCount >= MAX_CANDIDATES) return;
+  Candidate &c = cands[candCount++];
+  memset(&c, 0, sizeof(c));
+  strlcpy(c.host, host, sizeof(c.host));
+  c.port = port ? port : MOONRAKER_PORT;
+}
+
+// Bekannte Drucker als "ip:port;ip:port" speichern, damit sie beim nächsten
+// Start sofort in der Auswahl stehen.
+void loadKnown() {
+  knownSaved = prefs.getString("known", "");
+  String list = knownSaved;
+  while (list.length()) {
+    int sep = list.indexOf(';');
+    String item = sep < 0 ? list : list.substring(0, sep);
+    list = sep < 0 ? String() : list.substring(sep + 1);
+    int colon = item.indexOf(':');
+    if (colon > 0) addCandidate(item.substring(0, colon).c_str(), item.substring(colon + 1).toInt());
+  }
+}
+
+void saveKnown() {
+  String list;
+  for (int i = 0; i < candCount; i++) {
+    if (!cands[i].known) continue;
+    if (list.length()) list += ';';
+    list += String(cands[i].host) + ':' + String(cands[i].port);
+  }
+  if (list != knownSaved) {
+    prefs.putString("known", list);
+    knownSaved = list;
+  }
+}
+
+void publishChooser() {
+  Lock l;
+  sharedDisc.active = chooserActive;
+  sharedDisc.count = 0;
+  for (int i = 0; i < candCount && sharedDisc.count < MAX_FOUND; i++) {
+    if (cands[i].valid) sharedDisc.items[sharedDisc.count++] = cands[i].info;
+  }
+  // Nach Namen sortieren, damit die Anordnung nicht springt
+  std::sort(sharedDisc.items, sharedDisc.items + sharedDisc.count,
+            [](const FoundPrinter &a, const FoundPrinter &b) { return strcasecmp(a.name, b.name) < 0; });
+  sharedDisc.seq++;
+}
+
+void setScan(bool scanning, int progress) {
+  Lock l;
+  sharedDisc.scanning = scanning;
+  sharedDisc.scanProgress = progress;
+  sharedDisc.seq++;
+}
+
+void fetchName(Candidate &c) {
+  HTTPClient http;
+  beginRequestTo(http, c.host, c.port, "/printer/info", 1200);
+  http.setConnectTimeout(800);
+  if (http.GET() == 200) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getString())) {
+      strlcpy(c.name, doc["result"]["hostname"] | "", sizeof(c.name));
+    }
+  }
+  http.end();
+}
+
+// Name per Rückwärts-DNS beim Router, z. B. 192.168.1.50 -> "drucker2".
+// Hilft, wenn Klipper nicht läuft: Dann nennt Moonraker keinen Hostnamen.
+bool reverseDnsName(const char *ip, char *out, size_t len) {
+  IPAddress addr;
+  IPAddress dns = WiFi.dnsIP();
+  if (!addr.fromString(ip) || dns == IPAddress(0, 0, 0, 0)) return false;
+
+  uint8_t q[64];
+  size_t n = 0;
+  const uint16_t id = (uint16_t)esp_random();
+  const uint8_t head[12] = {uint8_t(id >> 8), uint8_t(id), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0};
+  memcpy(q, head, sizeof(head));
+  n = sizeof(head);
+  char label[4];
+  for (int i = 3; i >= 0; i--) {
+    int l = snprintf(label, sizeof(label), "%u", addr[i]);
+    q[n++] = (uint8_t)l;
+    memcpy(q + n, label, l);
+    n += l;
+  }
+  const uint8_t tail[] = {7, 'i', 'n', '-', 'a', 'd', 'd', 'r', 4, 'a', 'r', 'p', 'a', 0, 0, 12, 0, 1};
+  memcpy(q + n, tail, sizeof(tail));  // Typ PTR, Klasse IN
+  n += sizeof(tail);
+
+  WiFiUDP udp;
+  if (!udp.begin(0)) return false;
+  bool ok = false;
+  if (udp.beginPacket(dns, 53) && udp.write(q, n) == n && udp.endPacket()) {
+    uint32_t t0 = millis();
+    while (millis() - t0 < 800 && !udp.parsePacket()) delay(10);
+    uint8_t r[300];
+    int rl = udp.read(r, sizeof(r));
+    // Antwort: gleiche ID, keine Fehler, mindestens ein Eintrag
+    if (rl > (int)n + 12 && r[0] == q[0] && r[1] == q[1] && (r[3] & 0x0F) == 0 &&
+        ((r[6] << 8) | r[7]) > 0) {
+      size_t p = n;                                       // Frage überspringen
+      if ((r[p] & 0xC0) == 0xC0) p += 2;                  // Name als Verweis
+      else { while (p < (size_t)rl && r[p]) p += r[p] + 1; p++; }
+      p += 10;                                            // Typ, Klasse, TTL, Länge
+      if (p < (size_t)rl && r[p] > 0 && (r[p] & 0xC0) == 0 && p + 1 + r[p] <= (size_t)rl) {
+        size_t l = std::min((size_t)r[p], len - 1);       // erstes Namensteil
+        memcpy(out, r + p + 1, l);
+        out[l] = '\0';
+        ok = true;
+      }
+    }
+  }
+  udp.stop();
+  return ok;
+}
+
+// Fragt einen Kandidaten nach seinem Zustand. false = keine Antwort von Moonraker.
+bool queryCandidate(Candidate &c) {
+  FoundPrinter &f = c.info;
+  HTTPClient http;
+  beginRequestTo(http, c.host, c.port,
+                 "/printer/objects/query?webhooks=state&print_stats=state"
+                 "&display_status=progress&extruder=temperature&heater_bed=temperature",
+                 1200);
+  http.setConnectTimeout(800);
+  int code = http.GET();
+
+  f.progress = 0;
+  f.hotend = f.bed = -1;
+  if (code == 200) {
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, http.getString());
+    http.end();
+    if (err) return false;
+    JsonObject s = doc["result"]["status"];
+    const char *ws = s["webhooks"]["state"] | "ready";
+    if (!strcmp(ws, "startup")) f.state = FoundState::Starting;
+    else if (strcmp(ws, "ready") != 0) f.state = FoundState::KlipperError;
+    else switch (parsePrint(s["print_stats"]["state"] | "standby")) {
+      case PrintState::Printing: f.state = FoundState::Printing; break;
+      case PrintState::Paused: f.state = FoundState::Paused; break;
+      case PrintState::Complete: f.state = FoundState::Complete; break;
+      case PrintState::Error: f.state = FoundState::KlipperError; break;
+      default: f.state = FoundState::Ready; break;
+    }
+    f.progress = (uint8_t)lroundf((s["display_status"]["progress"] | 0.0f) * 100);
+    f.hotend = (int16_t)lroundf(s["extruder"]["temperature"] | -1.0f);
+    f.bed = (int16_t)lroundf(s["heater_bed"]["temperature"] | -1.0f);
+    if (!c.name[0]) fetchName(c);
+  } else if (code == 401 || code == 403) {
+    http.end();
+    f.state = FoundState::Locked;   // Moonraker, aber ohne Freigabe
+  } else if (code > 0) {
+    // Moonraker antwortet, Klipper aber nicht
+    String body = http.getString();
+    http.end();
+    if (body.indexOf("error") < 0) return false;
+    f.state = FoundState::KlipperOff;
+    if (!c.name[0]) fetchName(c);
+  } else {
+    http.end();
+    return false;
+  }
+
+  // Kein Name von Moonraker: einmal den Router fragen
+  if (!c.name[0] && !c.dnsTried) {
+    c.dnsTried = true;
+    reverseDnsName(c.host, c.name, sizeof(c.name));
+  }
+  strlcpy(f.host, c.host, sizeof(f.host));
+  f.port = c.port;
+  strlcpy(f.name, c.name[0] ? c.name : c.host, sizeof(f.name));
+  return true;
+}
+
+void refreshAll() {
+  for (int i = 0; i < candCount; i++) {
+    if (commandWaiting()) break;  // Bedienung geht vor
+    Candidate &c = cands[i];
+    if (queryCandidate(c)) {
+      c.valid = c.known = true;
+      c.info.seenAt = millis();
+    } else if (c.valid && millis() - c.info.seenAt > PRINTER_TIMEOUT) {
+      c.valid = false;
+    }
+  }
+  publishChooser();
+}
+
+// Moonraker meldet sich als _moonraker._tcp, wenn [zeroconf] aktiv ist.
+void discoverMdns() {
+  if (!mdnsStarted) mdnsStarted = MDNS.begin("klipperknob");
+  if (!mdnsStarted) return;
+  int n = MDNS.queryService("moonraker", "tcp");
+  for (int i = 0; i < n; i++) {
+    addCandidate(MDNS.address(i).toString().c_str(), MDNS.port(i));
+  }
+}
+
+// Sucht im eigenen /24-Netz nach offenem Port 7125. Mehrere
+// Verbindungsversuche laufen parallel, ein Durchlauf dauert gut 10 s.
+// Wartet ein Befehl, bricht der Scan ab.
+void scanSubnet() {
+  IPAddress self = WiFi.localIP();
+  constexpr int BATCH = 10;  // lwIP erlaubt höchstens 16 Sockets
+  constexpr uint32_t CONNECT_TIMEOUT_MS = 500;
+
+  for (int start = 1; start < 255; start += BATCH) {
+    if (commandWaiting()) return;
+    setScan(true, (start - 1) * 100 / 254);
+
+    int socks[BATCH];
+    uint8_t hosts[BATCH];
+    bool done[BATCH];
+    int cnt = 0;
+    for (int h = start; h < start + BATCH && h < 255; h++) {
+      if (h == self[3]) continue;
+      int s = lwip_socket(AF_INET, SOCK_STREAM, 0);
+      if (s < 0) continue;
+      lwip_fcntl(s, F_SETFL, lwip_fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+      sockaddr_in addr = {};
+      addr.sin_family = AF_INET;
+      addr.sin_port = htons(MOONRAKER_PORT);
+      addr.sin_addr.s_addr = (uint32_t)IPAddress(self[0], self[1], self[2], h);
+      lwip_connect(s, (sockaddr *)&addr, sizeof(addr));
+      socks[cnt] = s;
+      hosts[cnt] = h;
+      done[cnt] = false;
+      cnt++;
+    }
+
+    uint32_t t0 = millis();
+    while (millis() - t0 < CONNECT_TIMEOUT_MS) {
+      fd_set wfds;
+      FD_ZERO(&wfds);
+      int maxfd = -1;
+      for (int i = 0; i < cnt; i++) {
+        if (done[i]) continue;
+        FD_SET(socks[i], &wfds);
+        maxfd = std::max(maxfd, socks[i]);
+      }
+      if (maxfd < 0) break;
+
+      timeval tv = {0, 50000};
+      if (lwip_select(maxfd + 1, nullptr, &wfds, nullptr, &tv) <= 0) continue;
+      for (int i = 0; i < cnt; i++) {
+        if (done[i] || !FD_ISSET(socks[i], &wfds)) continue;
+        done[i] = true;
+        int err = 0;
+        socklen_t len = sizeof(err);
+        lwip_getsockopt(socks[i], SOL_SOCKET, SO_ERROR, &err, &len);
+        if (err == 0) {
+          addCandidate(IPAddress(self[0], self[1], self[2], hosts[i]).toString().c_str(),
+                       MOONRAKER_PORT);
+        }
+      }
+    }
+    for (int i = 0; i < cnt; i++) lwip_close(socks[i]);
+  }
+}
+
+// Ein Schritt der Auswahl: bekannte Drucker sofort zeigen, dann suchen,
+// danach regelmäßig den Zustand aller Drucker auffrischen.
+void chooserStep() {
+  if (needScan) {
+    needScan = false;
+    setScan(true, 0);
+    refreshAll();                 // bekannte Drucker gleich anzeigen
+    discoverMdns();
+    refreshAll();
+    scanSubnet();
+    scannedOnce = true;
+    setScan(false, 100);
+    lastMdns = millis();
+    lastRefresh = 0;
+  }
+  if (millis() - lastRefresh >= REFRESH_MS) {
+    refreshAll();
+    saveKnown();
+    lastRefresh = millis();
+  }
+  if (millis() - lastMdns >= MDNS_MS) {
+    discoverMdns();
+    lastMdns = millis();
+  }
+}
+
+void startChooser(bool rescan) {
+  chooserActive = true;
+  needScan = rescan || !scannedOnce;
+  lastRefresh = 0;
+  addCandidate(curHost, curPort);           // zuletzt gewählter Drucker
+  addCandidate(MOONRAKER_HOST, MOONRAKER_PORT);
+  publishChooser();
+}
+
+void publishHost() {
+  capsWanted = true;
+  fanQuery = "";
+  Lock l;
+  shared.capsLoaded = false;
+  shared.fanCount = 0;
+  shared.hostSet = curHost[0] != '\0';
+  strlcpy(shared.host, curHost, sizeof(shared.host));
+  shared.port = curPort;
+  shared.apiOk = false;
+  shared.klippy = KlippyState::Offline;
+  shared.print = PrintState::Unknown;
+}
+
+void selectPrinter(const char *host, uint16_t port) {
+  chooserActive = false;
+  needScan = false;
+  publishChooser();
+  strlcpy(curHost, host, sizeof(curHost));
+  curPort = port ? port : MOONRAKER_PORT;
+  prefs.putString("host", curHost);
+  prefs.putUShort("port", curPort);
+  publishHost();
+}
+
+void execute(const Command &c) {
+  switch (c.type) {
+    case CmdType::Gcode:
+      post("/printer/gcode/script", "script", c.arg, 1500, "G-Code");
+      break;
+    case CmdType::Pause:
+      post("/printer/print/pause", nullptr, nullptr, 3000, "Pause");
+      break;
+    case CmdType::Resume:
+      post("/printer/print/resume", nullptr, nullptr, 3000, "Fortsetzen");
+      break;
+    case CmdType::Cancel:
+      post("/printer/print/cancel", nullptr, nullptr, 3000, "Abbrechen");
+      break;
+    case CmdType::EmergencyStop:
+      post("/printer/emergency_stop", nullptr, nullptr, 3000, "Not-Aus");
+      break;
+    case CmdType::FirmwareRestart:
+      post("/printer/firmware_restart", nullptr, nullptr, 3000, "Firmware-Neustart");
+      break;
+    case CmdType::StartPrint:
+      post("/printer/print/start", "filename", c.arg, 3000, "Druckstart");
+      break;
+    case CmdType::ListFiles:
+      fetchFiles();
+      break;
+    case CmdType::Chooser:
+      startChooser(c.port != 0);
+      break;
+    case CmdType::SelectPrinter:
+      selectPrinter(c.arg, c.port);
+      break;
+    case CmdType::WifiSetup:
+      portalStart(false);
+      break;
+    case CmdType::Post: {
+      // arg = "pfad|Bezeichnung"
+      char path[96];
+      strlcpy(path, c.arg, sizeof(path));
+      char *what = strchr(path, '|');
+      if (what) *what++ = '\0';
+      if (post(path, nullptr, nullptr, 3000, what ? what : path)) capsWanted = true;
+      break;
+    }
+  }
+}
+
+void netTask(void *) {
+  // Gespeicherte Auswahl hat Vorrang vor MOONRAKER_HOST aus config.h.
+  prefs.begin("moonraker", false);
+  strlcpy(curHost, prefs.getString("host", MOONRAKER_HOST).c_str(), sizeof(curHost));
+  curPort = prefs.getUShort("port", MOONRAKER_PORT);
+  publishHost();
+  loadKnown();
+
+  String ssid, pass;
+  bool haveCreds = wifiLoadCredentials(ssid, pass);
+  {
+    Lock l;
+    strlcpy(shared.ssid, ssid.c_str(), sizeof(shared.ssid));
+  }
+
+  WiFi.setSleep(false);          // schnellere Antworten
+  if (haveCreds) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(ssid.c_str(), pass.c_str());
+  } else {
+    portalStart(false);          // noch nie eingerichtet
+  }
+
+  uint32_t lastPoll = 0;
+  uint32_t lastWifiTry = millis();
+  uint32_t disconnectedSince = millis();
+  bool pollSoon = false;
+
+  for (;;) {
+    // ---- Einrichtungsmodus: nur die Webseite bedienen ----
+    if (portalActive()) {
+      {
+        Lock l;
+        shared.setupMode = true;
+        shared.wifiOk = false;
+        shared.apiOk = false;
+        strlcpy(shared.apName, portalApName(), sizeof(shared.apName));
+      }
+      portalLoop();
+      vTaskDelay(pdMS_TO_TICKS(5));
+      continue;
+    }
+
+    if (WiFi.status() != WL_CONNECTED) {
+      {
+        Lock l;
+        shared.wifiOk = false;
+        shared.apiOk = false;
+      }
+      // Gespeichertes WLAN seit 60 s nicht erreichbar: Einrichtung anbieten.
+      // Wird sie nicht benutzt, startet das Display nach 3 min neu und versucht es wieder.
+      if (millis() - disconnectedSince > 60000) {
+        portalStart(true);
+        continue;
+      }
+      if (millis() - lastWifiTry > 15000) {
+        WiFi.disconnect();
+        WiFi.begin(ssid.c_str(), pass.c_str());
+        lastWifiTry = millis();
+      }
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
+    disconnectedSince = millis();
+
+    if (!shared.wifiOk) {  // nur dieser Task schreibt wifiOk
+      Lock l;
+      shared.wifiOk = true;
+      strlcpy(shared.ip, WiFi.localIP().toString().c_str(), sizeof(shared.ip));
+      lastPoll = 0;
+    }
+
+    // ---- Druckerauswahl offen: suchen statt den gewählten Drucker abfragen ----
+    if (chooserActive) {
+      chooserStep();
+      Command cmd;
+      if (xQueueReceive(queue, &cmd, pdMS_TO_TICKS(100)) == pdTRUE) {
+        execute(cmd);
+        if (cmd.type == CmdType::SelectPrinter) lastPoll = 0;
+      }
+      continue;
+    }
+
+    // Nach einem Befehl kurz darauf abfragen, damit die Anzeige schnell nachzieht.
+    // Ohne gewählten Drucker wird nur auf Befehle (z. B. Suche) gewartet.
+    bool haveHost = curHost[0] != '\0';
+    uint32_t interval = pollSoon ? 300 : POLL_INTERVAL_MS;
+    uint32_t since = millis() - lastPoll;
+    if (haveHost && (lastPoll == 0 || since >= interval)) {
+      pollStatus();
+      bool ready;
+      {
+        Lock l;
+        ready = shared.apiOk && shared.klippy == KlippyState::Ready;
+      }
+      if (!ready) capsWanted = true;        // nach einem Neustart von Klipper neu lesen
+      else if (capsWanted) loadCaps();
+      lastPoll = millis();
+      pollSoon = false;
+      continue;
+    }
+
+    Command cmd;
+    uint32_t wait = haveHost ? interval - since : 1000;
+    if (xQueueReceive(queue, &cmd, pdMS_TO_TICKS(wait)) == pdTRUE) {
+      execute(cmd);
+      pollSoon = true;
+      if (cmd.type == CmdType::SelectPrinter) lastPoll = 0;  // sofort abfragen
+    }
+  }
+}
+
+bool enqueue(CmdType type, const char *arg = "", uint16_t port = 0) {
+  if (!queue) return false;
+  Command c;
+  c.type = type;
+  c.port = port;
+  strlcpy(c.arg, arg ? arg : "", sizeof(c.arg));
+  // Not-Aus überholt alles, was noch wartet.
+  if (type == CmdType::EmergencyStop) {
+    return xQueueSendToFront(queue, &c, pdMS_TO_TICKS(50)) == pdTRUE;
+  }
+  return xQueueSend(queue, &c, 0) == pdTRUE;
+}
+
+}  // namespace
+
+void moonrakerBegin() {
+  mutex = xSemaphoreCreateMutex();
+  queue = xQueueCreate(16, sizeof(Command));
+  // Core 0 ist der WLAN-Core, die Oberfläche läuft auf Core 1.
+  xTaskCreatePinnedToCore(netTask, "moonraker", 12288, nullptr, 1, nullptr, 0);
+}
+
+PrinterStatus moonrakerStatus() {
+  Lock l;
+  return shared;
+}
+
+void moonrakerFiles(FileList &out) {
+  Lock l;
+  out = sharedFiles;
+}
+
+bool mrGcode(const char *script) { return enqueue(CmdType::Gcode, script); }
+bool mrPause() { return enqueue(CmdType::Pause); }
+bool mrResume() { return enqueue(CmdType::Resume); }
+bool mrCancel() { return enqueue(CmdType::Cancel); }
+bool mrEmergencyStop() { return enqueue(CmdType::EmergencyStop); }
+bool mrFirmwareRestart() { return enqueue(CmdType::FirmwareRestart); }
+bool mrStartPrint(const char *path) { return enqueue(CmdType::StartPrint, path); }
+bool mrRequestFiles() { return enqueue(CmdType::ListFiles); }
+
+bool mrChooser(bool rescan) {
+  {
+    Lock l;
+    sharedDisc.active = true;   // gleich anzeigen, nicht erst, wenn der Task den Befehl holt
+    if (rescan) sharedDisc.scanning = true;
+    sharedDisc.seq++;
+  }
+  return enqueue(CmdType::Chooser, "", rescan ? 1 : 0);
+}
+
+bool mrPost(const char *path, const char *what) {
+  char arg[160];
+  snprintf(arg, sizeof(arg), "%s|%s", path, what);
+  return enqueue(CmdType::Post, arg);
+}
+
+bool mrWifiSetup() { return enqueue(CmdType::WifiSetup); }
+
+bool mrSelectPrinter(const char *host, uint16_t port) {
+  return enqueue(CmdType::SelectPrinter, host, port);
+}
+
+void moonrakerDiscovery(Discovery &out) {
+  Lock l;
+  out = sharedDisc;
+}

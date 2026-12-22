@@ -1,0 +1,1894 @@
+// Oberfläche für das runde 480x480-Display.
+// Hinweis: Die LVGL-Standardschrift Montserrat kennt keine Umlaute und kein
+// Gradzeichen. Darum steht auf dem Display "ue" statt "ü" und "C" statt "°C".
+
+#include "Ui.h"
+#include "config.h"
+#include "Icons.h"
+
+#include <lvgl.h>
+#include <Preferences.h>
+#include <algorithm>
+#include <ctype.h>
+#include <math.h>
+#include <string.h>
+
+namespace {
+
+// ---------------------------------------------------------------
+// Farben
+// ---------------------------------------------------------------
+constexpr uint32_t COL_BG = 0x000000;
+constexpr uint32_t COL_TEXT = 0xFFFFFF;
+constexpr uint32_t COL_DIM = 0x8A8F98;
+constexpr uint32_t COL_RING = 0x1E2229;
+constexpr uint32_t COL_ACCENT = 0x2F9BFF;
+constexpr uint32_t COL_OK = 0x34C759;
+constexpr uint32_t COL_WARN = 0xFF9F0A;
+constexpr uint32_t COL_ERR = 0xFF453A;
+constexpr uint32_t COL_HOT = 0xFF6B35;
+constexpr uint32_t COL_BED = 0x5AC8FA;
+
+lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
+
+// ---------------------------------------------------------------
+// Zustand
+// ---------------------------------------------------------------
+enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup };
+
+enum class Act : uint8_t {
+  Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
+  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, Speed, Flow,
+  Home, ZTilt, Qgl, JogX, JogY, JogZ, MoveStep, MotorsOff,
+  Preheat, HotendTemp, BedTemp, Cooldown,
+  ZOffset, ZStep, ZReset, ZSave,
+  MeshCalibrate, MeshLoad, MeshClear, MeshSave,
+  Fan, FilLoad, FilUnload, FilTemp
+};
+
+// Untermenüs wie im LCD-Projekt
+enum class MenuId : uint8_t { Main, Home, Move, Heat, ZOffset, Mesh, Fans, Filament, System };
+
+struct MenuItem {
+  Act act;
+  int arg;            // z. B. Untermenü, Achse, Lüfter-Nummer
+  char label[40];
+};
+
+View view = View::Status;
+PrinterStatus st;
+bool haveStatus = false;
+uint32_t lastInputAt = 0;
+uint32_t lastErrorSeq = 0;
+int brightness = DISPLAY_BRIGHTNESS;
+Preferences prefs;
+
+// Menü
+constexpr int MAX_MENU = 20;
+constexpr int NODE_RADIUS_MENU = 182;  // Abstand der Menü-Kreise von der Mitte
+MenuItem menu[MAX_MENU];
+int menuCount = 0;
+int menuSel = 0;
+MenuId menuId = MenuId::Main;
+int mainSel = 0;              // Auswahl im Hauptmenü, wenn ein Untermenü offen ist
+
+// Einstellungen, die im Menü gewählt werden (wie im LCD-Projekt)
+const float MOVE_STEPS[] = {0.1f, 1.0f, 10.0f};
+const float Z_STEPS[] = {0.005f, 0.01f, 0.025f, 0.05f, 0.1f};
+int moveStepIdx = 1;          // 1 mm
+int zStepIdx = 1;             // 0,01 mm
+int filamentTemp = PREHEAT_PLA_HOTEND;
+int editArg = 0;
+
+// Wert einstellen
+Act editAct = Act::Back;
+bool editLive = false;      // true: jede Rastung wird direkt gesendet
+int editValue = 0, editMin = 0, editMax = 100, editStep = 1;
+int livePending = 0;        // Rastungen, die noch nicht gesendet sind
+int liveSent = 0;           // bereits gesendete Rastungen
+float liveBase = 0;
+uint32_t lastLiveSend = 0;
+
+// Rückfrage
+Act confirmAct = Act::Back;
+bool confirmYes = false;
+View confirmReturn = View::Status;
+char confirmArg[96] = "";
+int confirmNum = 0;
+
+// Dateien
+FileList files;
+bool filesWaiting = false;
+uint32_t filesSeqAtRequest = 0;
+int fileSel = 0;
+
+// Druckersuche
+// Druckerauswahl
+Discovery disc;
+uint32_t discSeqShown = UINT32_MAX;
+int chooserSel = 0;
+char chooserKey[20] = "";    // Host des gewählten Eintrags, "#wifi" = WLAN einrichten
+bool chooserDimmed = false;
+bool chooserWifiShown = false;
+bool bootChooserDone = false;
+
+// Verbindung zum gewählten Drucker (wie eine Sitzung im LCD-Projekt)
+bool sessionActive = false;
+char sessionName[32] = "";
+uint32_t lostSince = 0;
+
+// Widgets
+lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles;
+lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sTime, *sHot, *sBed, *sHint;
+lv_obj_t *mTitle, *mCenter, *mName, *mValue, *mHint;
+int zoomFromX = 0, zoomFromY = 0;   // Startpunkt der Animation: der gewählte Kreis
+int zoomSel = -1;                    // zuletzt animierter Eintrag
+MenuId zoomMenu = MenuId::Main;
+constexpr int MENU_NODES = 20;
+lv_obj_t *mNode[MENU_NODES], *mNodeLbl[MENU_NODES], *mNodeImg[MENU_NODES];
+// Statt Schriftzeichen eine Grafik aus Icons.h
+const char *const ICON_SUN = "#sun";
+const char *const ICON_FAN = "#fan";
+const char *const ICON_THERMO = "#thermo";
+
+const lv_image_dsc_t *iconImage(const char *icon) {
+  if (icon == ICON_SUN) return &SUN_ICON;
+  if (icon == ICON_FAN) return &FAN_ICON;
+  if (icon == ICON_THERMO) return &THERMO_ICON;
+  return nullptr;
+}
+int mLaidOut = -1;
+int mSizeShown = 0;
+lv_obj_t *eRing, *eTitle, *eValue, *eUnit, *eInfo, *eHint;
+lv_obj_t *cTitle, *cText, *cNo, *cYes, *cHint;
+lv_obj_t *fRing, *fTitle, *fRoller, *fHint;
+lv_obj_t *scrSetup, *wTitle, *wQr, *wName, *wInfo, *wHint;
+lv_obj_t *toastLbl;
+uint32_t toastUntil = 0;
+
+// ---------------------------------------------------------------
+// Hilfsfunktionen
+// ---------------------------------------------------------------
+lv_obj_t *makeScreen() {
+  lv_obj_t *s = lv_obj_create(nullptr);
+  lv_obj_set_style_bg_color(s, col(COL_BG), 0);
+  lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+  lv_obj_set_style_text_color(s, col(COL_TEXT), 0);
+  lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
+  return s;
+}
+
+lv_obj_t *makeLabel(lv_obj_t *parent, const lv_font_t *font, int x, int y, int w,
+                    uint32_t color = COL_TEXT) {
+  lv_obj_t *l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, col(color), 0);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_width(l, w);
+  lv_obj_align(l, LV_ALIGN_CENTER, x, y);
+  lv_label_set_text(l, "");
+  return l;
+}
+
+lv_obj_t *makeRing(lv_obj_t *parent, int size, int width, uint32_t color) {
+  lv_obj_t *a = lv_arc_create(parent);
+  lv_obj_set_size(a, size, size);
+  lv_obj_center(a);
+  lv_arc_set_rotation(a, 270);
+  lv_arc_set_bg_angles(a, 0, 360);
+  lv_arc_set_range(a, 0, 1000);
+  lv_arc_set_value(a, 0);
+  lv_obj_remove_style(a, nullptr, LV_PART_KNOB);
+  lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_arc_width(a, width, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(a, width, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(a, col(COL_RING), LV_PART_MAIN);
+  lv_obj_set_style_arc_color(a, col(color), LV_PART_INDICATOR);
+  return a;
+}
+
+lv_obj_t *makeRoller(lv_obj_t *parent) {
+  lv_obj_t *r = lv_roller_create(parent);
+  lv_obj_set_width(r, 380);
+  lv_obj_center(r);
+  lv_roller_set_visible_row_count(r, 5);
+  lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+  lv_obj_set_style_text_font(r, &lv_font_montserrat_28, LV_PART_MAIN);
+  lv_obj_set_style_text_font(r, &lv_font_montserrat_28, LV_PART_SELECTED);
+  lv_obj_set_style_text_color(r, col(COL_DIM), LV_PART_MAIN);
+  lv_obj_set_style_text_color(r, col(COL_TEXT), LV_PART_SELECTED);
+  lv_obj_set_style_text_align(r, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+  lv_obj_set_style_text_line_space(r, 18, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(r, col(COL_ACCENT), LV_PART_SELECTED);
+  lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_PART_SELECTED);
+  lv_obj_set_style_radius(r, 18, LV_PART_SELECTED);
+  return r;
+}
+
+// Nur neu zeichnen, wenn sich etwas ändert.
+void setText(lv_obj_t *l, const char *t) {
+  if (strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+}
+
+void setTextColor(lv_obj_t *l, uint32_t hex) {
+  lv_color_t now = lv_obj_get_style_text_color(l, 0);
+  lv_color_t want = col(hex);
+  if (now.red != want.red || now.green != want.green || now.blue != want.blue) {
+    lv_obj_set_style_text_color(l, want, 0);
+  }
+}
+
+void setRing(lv_obj_t *ring, int value, uint32_t hex) {
+  if (lv_arc_get_value(ring) != value) lv_arc_set_value(ring, value);
+  lv_color_t now = lv_obj_get_style_arc_color(ring, LV_PART_INDICATOR);
+  lv_color_t want = col(hex);
+  if (now.red != want.red || now.green != want.green || now.blue != want.blue) {
+    lv_obj_set_style_arc_color(ring, want, LV_PART_INDICATOR);
+  }
+}
+
+void setHidden(lv_obj_t *o, bool hidden) {
+  if (hidden) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+void toast(const char *msg, uint32_t color = COL_ACCENT, uint32_t ms = 2500) {
+  lv_label_set_text(toastLbl, msg);
+  lv_obj_set_style_bg_color(toastLbl, col(color), 0);
+  setHidden(toastLbl, false);
+  toastUntil = millis() + ms;
+}
+
+void queueFullToast() { toast("Befehl nicht gesendet:\nWarteschlange voll", COL_ERR); }
+
+const char *baseName(const char *path) {
+  const char *slash = strrchr(path, '/');
+  return slash ? slash + 1 : path;
+}
+
+// Listen laufen nicht im Kreis: am Anfang und Ende bleibt die Auswahl stehen.
+// Im Kreis gibt es kein Ende: hinter dem letzten Eintrag kommt wieder der erste.
+int wrapSel(int v, int count) {
+  if (count <= 0) return 0;
+  return ((v % count) + count) % count;
+}
+
+int clampSel(int v, int count) {
+  if (count <= 0) return 0;
+  return v < 0 ? 0 : (v >= count ? count - 1 : v);
+}
+
+void formatDuration(char *buf, size_t len, const char *prefix, float seconds) {
+  int s = (int)seconds;
+  if (s >= 3600) snprintf(buf, len, "%s %d:%02d h", prefix, s / 3600, (s % 3600) / 60);
+  else snprintf(buf, len, "%s %d min", prefix, (s + 59) / 60);
+}
+
+bool isReady() { return st.apiOk && st.klippy == KlippyState::Ready; }
+
+bool axisHomed(char axis) { return strchr(st.homedAxes, axis) != nullptr; }
+
+void loadScreen(lv_obj_t *scr, View v) {
+  view = v;
+  if (lv_screen_active() != scr) lv_screen_load(scr);
+}
+
+// ---------------------------------------------------------------
+// Statusanzeige
+// ---------------------------------------------------------------
+void buildStatus() {
+  scrStatus = makeScreen();
+  sRing = makeRing(scrStatus, 464, 16, COL_ACCENT);
+  sNet = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -192, 200);
+  sState = makeLabel(scrStatus, &lv_font_montserrat_26, 0, -148, 340);
+  sBig = makeLabel(scrStatus, &lv_font_montserrat_48, 0, -88, 300);
+  sFile = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -32, 330, COL_DIM);
+  lv_label_set_long_mode(sFile, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  sTime = makeLabel(scrStatus, &lv_font_montserrat_22, 0, 8, 330);
+
+  sHot = makeLabel(scrStatus, &lv_font_montserrat_28, -88, 78, 170);
+  sBed = makeLabel(scrStatus, &lv_font_montserrat_28, 88, 78, 170);
+  lv_obj_t *capHot = makeLabel(scrStatus, &lv_font_montserrat_16, -88, 112, 170, COL_DIM);
+  lv_obj_t *capBed = makeLabel(scrStatus, &lv_font_montserrat_16, 88, 112, 170, COL_DIM);
+  lv_label_set_text(capHot, "Hotend C");
+  lv_label_set_text(capBed, "Bett C");
+
+  sHint = makeLabel(scrStatus, &lv_font_montserrat_16, 0, 164, 240, COL_DIM);
+}
+
+void renderStatus() {
+  const char *state = "Bereit";
+  uint32_t color = COL_OK;
+
+  if (st.setupMode) { state = "WLAN einrichten"; color = COL_WARN; }
+  else if (!st.wifiOk) { state = "WLAN getrennt"; color = COL_ERR; }
+  else if (!sessionActive) { state = "Kein Drucker"; color = COL_WARN; }
+  else if (!st.apiOk) { state = "Verbinde ..."; color = COL_WARN; }
+  else switch (st.klippy) {
+    case KlippyState::Startup: state = "Klipper startet"; color = COL_WARN; break;
+    case KlippyState::Shutdown: state = "Klipper gestoppt"; color = COL_ERR; break;
+    case KlippyState::Error: state = "Klipper Fehler"; color = COL_ERR; break;
+    case KlippyState::Offline: state = "Klipper getrennt"; color = COL_ERR; break;
+    case KlippyState::Ready:
+      switch (st.print) {
+        case PrintState::Printing: state = "Druckt"; color = COL_ACCENT; break;
+        case PrintState::Paused: state = "Pausiert"; color = COL_WARN; break;
+        case PrintState::Complete: state = "Fertig"; color = COL_OK; break;
+        case PrintState::Cancelled: state = "Abgebrochen"; color = COL_WARN; break;
+        case PrintState::Error: state = "Druckfehler"; color = COL_ERR; break;
+        default: break;
+      }
+      break;
+  }
+  setText(sState, state);
+  setTextColor(sState, color);
+
+  bool ready = isReady();
+  bool job = ready && (st.print == PrintState::Printing || st.print == PrintState::Paused ||
+                       st.print == PrintState::Complete);
+  float progress = st.print == PrintState::Complete ? 1.0f : st.progress;
+
+  setRing(sRing, job ? (int)lroundf(progress * 1000) : 0, color);
+
+  char buf[128];
+  if (job) snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(progress * 100));
+  else strlcpy(buf, "--", sizeof(buf));
+  setText(sBig, buf);
+  setTextColor(sBig, job ? COL_TEXT : COL_DIM);
+
+  // Zeile unter der Prozentzahl: Datei, Fehlermeldung oder Verbindungshinweis
+  if (!st.wifiOk && st.ssid[0]) snprintf(buf, sizeof(buf), "Verbinde mit %s ...", st.ssid);
+  else if (!st.wifiOk) strlcpy(buf, "Kein WLAN eingerichtet", sizeof(buf));
+  else if (!sessionActive) strlcpy(buf, "Druecken = Drucker waehlen", sizeof(buf));
+  else if (!st.apiOk) snprintf(buf, sizeof(buf), "%s antwortet nicht", sessionName);
+  else if (st.message[0] && (st.print == PrintState::Error || !ready)) strlcpy(buf, st.message, sizeof(buf));
+  else if (st.filename[0] && st.print != PrintState::Standby) strlcpy(buf, baseName(st.filename), sizeof(buf));
+  else buf[0] = '\0';
+  setText(sFile, buf);
+
+  buf[0] = '\0';
+  if (ready && (st.print == PrintState::Printing || st.print == PrintState::Paused)) {
+    if (st.progress > 0.01f && st.printDuration > 60) {
+      float remaining = st.printDuration / st.progress - st.printDuration;
+      formatDuration(buf, sizeof(buf), "Rest", remaining);
+    } else {
+      formatDuration(buf, sizeof(buf), "Laeuft seit", st.printDuration);
+    }
+  } else if (ready && st.print == PrintState::Complete) {
+    formatDuration(buf, sizeof(buf), "Dauer", st.printDuration);
+  }
+  setText(sTime, buf);
+
+  if (ready) {
+    snprintf(buf, sizeof(buf), "%.0f / %.0f", st.hotend, st.hotendTarget);
+    setText(sHot, buf);
+    snprintf(buf, sizeof(buf), "%.0f / %.0f", st.bed, st.bedTarget);
+    setText(sBed, buf);
+  } else {
+    setText(sHot, "-");
+    setText(sBed, "-");
+  }
+  setTextColor(sHot, st.hotendTarget > 0 ? COL_HOT : COL_TEXT);
+  setTextColor(sBed, st.bedTarget > 0 ? COL_BED : COL_TEXT);
+
+  setText(sNet, LV_SYMBOL_WIFI);
+  setTextColor(sNet, !st.wifiOk ? COL_ERR : (st.apiOk ? COL_OK : COL_WARN));
+  if (!st.wifiOk && !st.setupMode) setText(sHint, "Druecken = WLAN einrichten");
+  else if (!sessionActive || !st.apiOk) setText(sHint, "Druecken = Drucker waehlen");
+  else setText(sHint, "Druecken = Menu\nLang = Drucker wechseln");
+}
+
+void showStatus() {
+  renderStatus();
+  loadScreen(scrStatus, View::Status);
+}
+
+// ---------------------------------------------------------------
+// Menü
+// ---------------------------------------------------------------
+// Kreis für Menü und Druckerauswahl
+lv_obj_t *makeNode(lv_obj_t *parent, int size, lv_obj_t **label) {
+  lv_obj_t *n = lv_obj_create(parent);
+  lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(n, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(n, size, size);
+  lv_obj_set_style_radius(n, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(n, col(0x14171C), 0);
+  lv_obj_set_style_bg_opa(n, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(n, 2, 0);
+  lv_obj_set_style_pad_all(n, 0, 0);
+  *label = lv_label_create(n);
+  lv_obj_set_style_text_font(*label, &lv_font_montserrat_20, 0);
+  lv_obj_center(*label);
+  setHidden(n, true);
+  return n;
+}
+
+void buildMenuScreen() {
+  scrMenu = makeScreen();
+  for (int i = 0; i < MENU_NODES; i++) {
+    mNode[i] = makeNode(scrMenu, 64, &mNodeLbl[i]);
+    mNodeImg[i] = lv_image_create(mNode[i]);
+    lv_image_set_src(mNodeImg[i], &SUN_ICON);
+    lv_obj_set_style_image_recolor_opa(mNodeImg[i], LV_OPA_COVER, 0);
+    lv_obj_center(mNodeImg[i]);
+    setHidden(mNodeImg[i], true);
+  }
+  mTitle = makeLabel(scrMenu, &lv_font_montserrat_18, 0, -78, 220, COL_DIM);
+  // Name und Wert liegen in einem Behälter, der als Ganzes aus dem Kreis zoomt
+  mCenter = lv_obj_create(scrMenu);
+  lv_obj_remove_style_all(mCenter);
+  lv_obj_remove_flag(mCenter, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(mCenter, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(mCenter, 250, 130);
+  lv_obj_align(mCenter, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_set_style_transform_pivot_x(mCenter, 125, 0);
+  lv_obj_set_style_transform_pivot_y(mCenter, 65, 0);
+  mName = makeLabel(mCenter, &lv_font_montserrat_26, 0, -26, 240);
+  lv_label_set_long_mode(mName, LV_LABEL_LONG_WRAP);
+  mValue = makeLabel(mCenter, &lv_font_montserrat_24, 0, 26, 240, COL_ACCENT);
+  mHint = makeLabel(scrMenu, &lv_font_montserrat_14, 0, 78, 200, COL_DIM);
+}
+
+void addItem(Act a, const char *label, int arg = 0) {
+  if (menuCount >= MAX_MENU) return;
+  MenuItem &m = menu[menuCount++];
+  m.act = a;
+  m.arg = arg;
+  strlcpy(m.label, label, sizeof(m.label));
+}
+
+void addSub(MenuId id, const char *label) {
+  char buf[40];
+  snprintf(buf, sizeof(buf), "%s " LV_SYMBOL_RIGHT, label);
+  addItem(Act::Sub, buf, (int)id);
+}
+
+// Zustände wie "when" im LCD-Projekt
+bool online() { return st.apiOk; }
+bool ready() { return st.apiOk && st.klippy == KlippyState::Ready; }
+bool active() { return ready() && (st.print == PrintState::Printing || st.print == PrintState::Paused); }
+bool idle() { return ready() && !active(); }
+bool fault() { return st.apiOk && (st.klippy == KlippyState::Shutdown || st.klippy == KlippyState::Error); }
+bool hostFree() { return online() && !active(); }  // Neustarts nie während eines Drucks
+bool allHomed() { return axisHomed('x') && axisHomed('y') && axisHomed('z'); }
+
+void buildMain() {
+  addItem(Act::Back, LV_SYMBOL_LEFT " Zurueck");
+  if (ready()) addItem(Act::EmergencyStop, LV_SYMBOL_WARNING " Not-Aus");
+  if (ready() && st.print == PrintState::Printing) addItem(Act::Pause, LV_SYMBOL_PAUSE " Pause");
+  if (ready() && st.print == PrintState::Paused) addItem(Act::Resume, LV_SYMBOL_PLAY " Fortsetzen");
+  if (active()) addItem(Act::Cancel, LV_SYMBOL_STOP " Abbrechen");
+  if (fault()) addItem(Act::FirmwareRestart, LV_SYMBOL_REFRESH " Firmware-Neustart");
+  if (idle()) {
+    addItem(Act::Files, "Drucken " LV_SYMBOL_RIGHT);
+    addSub(MenuId::Home, "Homing");
+    addSub(MenuId::Move, "Achsen bewegen");
+  }
+  if (ready()) {
+    addSub(MenuId::Heat, "Heizen");
+    addSub(MenuId::ZOffset, "Z-Offset");
+  }
+  if (idle() && st.hasBedMesh) addSub(MenuId::Mesh, "Bed Mesh");
+  if (ready()) addSub(MenuId::Fans, "Luefter");
+  if (active()) {
+    addItem(Act::Speed, "Tempo");
+    addItem(Act::Flow, "Flussrate");
+  }
+  if (idle()) addSub(MenuId::Filament, "Filament");
+  addSub(MenuId::System, "System");
+  // "Drucker wechseln" gibt es nicht mehr im Menü: langes Drücken auf der Statusanzeige
+}
+
+void buildHome() {
+  if (!idle()) return;
+  addItem(Act::Home, "Alle Achsen", 0);
+  addItem(Act::Home, "X und Y", 1);
+  addItem(Act::Home, "X", 2);
+  addItem(Act::Home, "Y", 3);
+  addItem(Act::Home, "Z", 4);
+  if (st.hasZTilt) addItem(Act::ZTilt, st.zTiltApplied ? "Z-Tilt ausrichten (ok)" : "Z-Tilt ausrichten");
+  if (st.hasQgl) addItem(Act::Qgl, st.qglApplied ? "Gantry ausrichten (ok)" : "Gantry ausrichten");
+}
+
+void buildMove() {
+  if (!idle()) return;
+  char buf[40];
+  addItem(Act::JogX, "X bewegen");
+  addItem(Act::JogY, "Y bewegen");
+  addItem(Act::JogZ, "Z bewegen");
+  snprintf(buf, sizeof(buf), "Schritt: %g mm", MOVE_STEPS[moveStepIdx]);
+  addItem(Act::MoveStep, buf);
+  addItem(Act::MotorsOff, "Motoren aus");
+}
+
+void buildHeat() {
+  if (!ready()) return;
+  char buf[40];
+  if (idle()) {
+    snprintf(buf, sizeof(buf), "PLA %d/%d C", PREHEAT_PLA_HOTEND, PREHEAT_PLA_BED);
+    addItem(Act::Preheat, buf, 0);
+    snprintf(buf, sizeof(buf), "PETG %d/%d C", PREHEAT_PETG_HOTEND, PREHEAT_PETG_BED);
+    addItem(Act::Preheat, buf, 1);
+  }
+  snprintf(buf, sizeof(buf), "Hotend: %.0f C", st.hotendTarget);
+  addItem(Act::HotendTemp, buf);
+  snprintf(buf, sizeof(buf), "Bett: %.0f C", st.bedTarget);
+  addItem(Act::BedTemp, buf);
+  if (idle()) addItem(Act::Cooldown, "Abkuehlen");
+}
+
+void buildZOffset() {
+  if (!ready()) return;
+  char buf[40];
+  snprintf(buf, sizeof(buf), "Z-Offset: %+.3f", st.zOffset);
+  addItem(Act::ZOffset, buf);
+  snprintf(buf, sizeof(buf), "Schritt: %g mm", Z_STEPS[zStepIdx]);
+  addItem(Act::ZStep, buf);
+  addItem(Act::ZReset, "Zuruecksetzen");
+  if (idle()) addItem(Act::ZSave, "Speichern");
+}
+
+void buildMesh() {
+  if (!idle()) return;
+  char buf[40];
+  addItem(Act::MeshCalibrate, "Kalibrieren");
+  snprintf(buf, sizeof(buf), "Profil laden: default%s", strcmp(st.meshProfile, "default") ? "" : " *");
+  addItem(Act::MeshLoad, buf);
+  if (st.meshProfile[0]) {
+    addItem(Act::MeshClear, "Mesh loeschen");
+    addItem(Act::MeshSave, "Speichern");
+  }
+}
+
+void buildFans() {
+  if (!ready()) return;
+  char buf[40];
+  snprintf(buf, sizeof(buf), "Bauteil: %d %%", (int)lroundf(st.fanSpeed * 100));
+  addItem(Act::Fan, buf, -1);
+  for (int i = 0; i < st.fanCount; i++) {
+    snprintf(buf, sizeof(buf), "%s: %d %%", st.fanNames[i], (int)lroundf(st.fanSpeeds[i] * 100));
+    addItem(Act::Fan, buf, i);
+  }
+}
+
+void buildFilament() {
+  if (!idle()) return;
+  char buf[40];
+  addItem(Act::FilLoad, "Laden");
+  addItem(Act::FilUnload, "Entladen");
+  snprintf(buf, sizeof(buf), "Temperatur: %d C", filamentTemp);
+  addItem(Act::FilTemp, buf);
+}
+
+void buildSystem() {
+  if (hostFree() && st.klippy != KlippyState::Offline) {
+    addItem(Act::KlipperRestart, "Klipper neu starten");
+    addItem(Act::FirmwareRestart, "Firmware-Neustart");
+  }
+  if (hostFree()) {
+    addItem(Act::HostReboot, "Drucker neu starten");
+    addItem(Act::HostShutdown, "Drucker herunterfahren");
+  }
+  addItem(Act::Brightness, "Helligkeit");
+  // WLAN einrichten gibt es in der Druckerauswahl
+}
+
+const char *menuTitle() {
+  switch (menuId) {
+    case MenuId::Home: return "Homing";
+    case MenuId::Move: return "Achsen bewegen";
+    case MenuId::Heat: return "Heizen";
+    case MenuId::ZOffset: return "Z-Offset";
+    case MenuId::Mesh: return "Bed Mesh";
+    case MenuId::Fans: return "Luefter";
+    case MenuId::Filament: return "Filament";
+    case MenuId::System: return "System";
+    default: break;
+  }
+  if (st.print == PrintState::Printing && ready()) return "Druck";
+  if (st.print == PrintState::Paused && ready()) return "Pausiert";
+  return ready() ? "Drucker" : "Menu";
+}
+
+void buildMenuItems() {
+  menuCount = 0;
+  if (menuId != MenuId::Main) addItem(Act::Back, LV_SYMBOL_LEFT " Zurueck");
+  switch (menuId) {
+    case MenuId::Main: buildMain(); break;
+    case MenuId::Home: buildHome(); break;
+    case MenuId::Move: buildMove(); break;
+    case MenuId::Heat: buildHeat(); break;
+    case MenuId::ZOffset: buildZOffset(); break;
+    case MenuId::Mesh: buildMesh(); break;
+    case MenuId::Fans: buildFans(); break;
+    case MenuId::Filament: buildFilament(); break;
+    case MenuId::System: buildSystem(); break;
+  }
+}
+
+bool dangerous(Act a) {
+  return a == Act::EmergencyStop || a == Act::Cancel || a == Act::HostShutdown;
+}
+
+// Symbol oder Kürzel im Kreis
+const char *menuIcon(const MenuItem &m) {
+  static char buf[8];
+  switch (m.act) {
+    case Act::Back: return LV_SYMBOL_LEFT;
+    case Act::EmergencyStop: return LV_SYMBOL_WARNING;
+    case Act::Pause: return LV_SYMBOL_PAUSE;
+    case Act::Resume: return LV_SYMBOL_PLAY;
+    case Act::Cancel: return LV_SYMBOL_STOP;
+    case Act::FirmwareRestart: return "FW";
+    case Act::KlipperRestart: return "KL";
+    case Act::HostReboot: return LV_SYMBOL_REFRESH;
+    case Act::HostShutdown: return LV_SYMBOL_POWER;
+    case Act::Files: return LV_SYMBOL_FILE;
+    case Act::ChangePrinter: return LV_SYMBOL_SHUFFLE;
+    case Act::WifiSetup: return LV_SYMBOL_WIFI;
+    case Act::Brightness: return ICON_SUN;
+    case Act::Speed: return LV_SYMBOL_NEXT;
+    case Act::Flow: return LV_SYMBOL_TINT;
+    case Act::Sub:
+      switch ((MenuId)m.arg) {
+        case MenuId::Home: return LV_SYMBOL_HOME;
+        case MenuId::Move: return "XYZ";
+        case MenuId::Heat: return ICON_THERMO;
+        case MenuId::ZOffset: return "Z";
+        case MenuId::Mesh: return LV_SYMBOL_BARS;
+        case MenuId::Fans: return ICON_FAN;
+        case MenuId::Filament: return LV_SYMBOL_DOWNLOAD;
+        case MenuId::System: return LV_SYMBOL_SETTINGS;
+        default: return "?";
+      }
+    case Act::Home: {
+      static const char *const h[] = {"XYZ", "XY", "X", "Y", "Z"};
+      return h[constrain(m.arg, 0, 4)];
+    }
+    case Act::ZTilt: return "ZT";
+    case Act::Qgl: return "QGL";
+    case Act::JogX: return "X";
+    case Act::JogY: return "Y";
+    case Act::JogZ: return "Z";
+    case Act::MoveStep:
+    case Act::ZStep: return "mm";
+    case Act::MotorsOff: return LV_SYMBOL_POWER;
+    case Act::Preheat: return m.arg ? "PETG" : "PLA";
+    case Act::HotendTemp: return "Hot";
+    case Act::BedTemp: return "Bett";
+    case Act::Cooldown: return "Aus";
+    case Act::ZOffset: return "Z";
+    case Act::ZReset: return "0";
+    case Act::ZSave:
+    case Act::MeshSave: return LV_SYMBOL_SAVE;
+    case Act::MeshCalibrate: return LV_SYMBOL_BARS;
+    case Act::MeshLoad: return LV_SYMBOL_UPLOAD;
+    case Act::MeshClear: return LV_SYMBOL_TRASH;
+    case Act::Fan:
+      if (m.arg < 0) return ICON_FAN;
+      buf[0] = (char)toupper((unsigned char)st.fanNames[m.arg][0]);
+      buf[1] = '\0';
+      return buf;
+    case Act::FilLoad: return LV_SYMBOL_DOWNLOAD;
+    case Act::FilUnload: return LV_SYMBOL_UPLOAD;
+    case Act::FilTemp: return ICON_THERMO;
+    default: return "?";
+  }
+}
+
+uint32_t menuColor(const MenuItem &m) {
+  if (dangerous(m.act)) return COL_ERR;
+  if (m.act == Act::Back) return COL_DIM;
+  if (m.act == Act::Sub || m.act == Act::Files) return COL_ACCENT;
+  if (m.act == Act::Resume) return COL_OK;
+  if (m.act == Act::Pause || m.act == Act::FirmwareRestart || m.act == Act::KlipperRestart ||
+      m.act == Act::HostReboot) return COL_WARN;
+  return COL_TEXT;
+}
+
+// Animation: vom gewählten Kreis in die Mitte, dabei von klein auf groß
+void zoomStep(void *obj, int32_t v) {  // v = 0..256
+  lv_obj_t *o = (lv_obj_t *)obj;
+  lv_obj_set_style_translate_x(o, zoomFromX * (256 - v) / 256, 0);
+  lv_obj_set_style_translate_y(o, zoomFromY * (256 - v) / 256, 0);
+  lv_obj_set_style_transform_scale(o, 40 + (256 - 40) * v / 256, 0);
+  lv_obj_set_style_opa(o, (lv_opa_t)(60 + 195 * v / 256), 0);
+}
+
+void startZoom() {
+  lv_anim_delete(mCenter, zoomStep);
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, mCenter);
+  lv_anim_set_exec_cb(&a, zoomStep);
+  lv_anim_set_values(&a, 0, 256);
+  lv_anim_set_duration(&a, 260);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  zoomStep(mCenter, 0);
+  lv_anim_start(&a);
+}
+
+// Kreisgröße: so groß wie möglich, ohne dass sich die Kreise berühren
+int menuNodeSize(int n) {
+  int fit = (int)(2 * M_PI * NODE_RADIUS_MENU / std::max(n, 1)) - 10;
+  return constrain(fit, 40, 70);
+}
+
+void applyMenuSelection(bool) {
+  int n = menuCount;
+  int size = menuNodeSize(n);
+  if (n != mLaidOut || size != mSizeShown) {
+    mLaidOut = n;
+    mSizeShown = size;
+    for (int i = 0; i < MENU_NODES; i++) {
+      setHidden(mNode[i], i >= n);
+      if (i >= n) continue;
+      float a = (-90.0f + 360.0f * i / n) * (float)M_PI / 180.0f;
+      lv_obj_align(mNode[i], LV_ALIGN_CENTER, (int)lroundf(NODE_RADIUS_MENU * cosf(a)),
+                   (int)lroundf(NODE_RADIUS_MENU * sinf(a)));
+      lv_obj_set_style_text_font(mNodeLbl[i], size < 52 ? &lv_font_montserrat_16 : &lv_font_montserrat_20, 0);
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    bool sel = i == menuSel;
+    uint32_t c = menuColor(menu[i]);
+    int sz = sel ? size + 16 : size;
+    if (lv_obj_get_width(mNode[i]) != sz) lv_obj_set_size(mNode[i], sz, sz);
+    bool danger = dangerous(menu[i].act);
+    lv_obj_set_style_border_width(mNode[i], sel ? 4 : 2, 0);
+    // Gefährliche Punkte (Not-Aus) immer rot, nie blau
+    lv_obj_set_style_border_color(mNode[i],
+      col(danger ? COL_ERR : sel ? (c == COL_TEXT ? COL_ACCENT : c) : COL_RING), 0);
+    lv_obj_set_style_bg_color(mNode[i],
+      col(danger ? (sel ? 0xB3261E : 0x3A1412) : sel ? 0x1C2633 : 0x14171C), 0);
+    const char *icon = menuIcon(menu[i]);
+    const lv_image_dsc_t *img = iconImage(icon);
+    bool image = img != nullptr;
+    setHidden(mNodeImg[i], !image);
+    setHidden(mNodeLbl[i], image);
+    if (image) {
+      if (lv_image_get_src(mNodeImg[i]) != img) lv_image_set_src(mNodeImg[i], img);
+      lv_obj_set_style_image_recolor(mNodeImg[i], col(sel ? COL_TEXT : c), 0);
+    } else {
+      setText(mNodeLbl[i], icon);
+      setTextColor(mNodeLbl[i], sel ? COL_TEXT : c);
+    }
+  }
+
+  // Mitte: Name groß, Wert darunter ("Hotend: 200 C" -> "Hotend" / "200 C")
+  const MenuItem &m = menu[menuSel];
+  char name[40];
+  strlcpy(name, m.label, sizeof(name));
+  const char *value = "";
+  char *colon = strstr(name, ": ");
+  if (colon) {
+    *colon = '\0';
+    value = colon + 2;
+  }
+  char *arrow = strstr(name, " " LV_SYMBOL_RIGHT);
+  if (arrow) *arrow = '\0';
+  setText(mName, name);
+  setTextColor(mName, dangerous(m.act) ? COL_ERR : COL_TEXT);
+  setText(mValue, value);
+  setText(mHint, m.act == Act::Sub ? "Klick = oeffnen\nLang = zurueck" : "Klick = waehlen\nLang = zurueck");
+
+  // Nur bei neuer Auswahl animieren, nicht bei jeder Aktualisierung der Werte
+  if (menuSel != zoomSel || menuId != zoomMenu) {
+    zoomSel = menuSel;
+    zoomMenu = menuId;
+    float a = (-90.0f + 360.0f * menuSel / n) * (float)M_PI / 180.0f;
+    zoomFromX = (int)lroundf(NODE_RADIUS_MENU * cosf(a));
+    zoomFromY = (int)lroundf(NODE_RADIUS_MENU * sinf(a));
+    startZoom();
+  }
+}
+
+// Menü neu aufbauen. Die Auswahl bleibt auf demselben Eintrag, auch wenn
+// Einträge dazukommen oder wegfallen (z. B. Druck startet).
+void renderMenu(bool keepSelection) {
+  Act selAct = Act::Back;
+  int selArg = 0;
+  if (keepSelection && menuSel < menuCount) {
+    selAct = menu[menuSel].act;
+    selArg = menu[menuSel].arg;
+  }
+  buildMenuItems();
+
+  setText(mTitle, menuTitle());
+
+  if (keepSelection) {
+    int found = -1;
+    for (int i = 0; i < menuCount && found < 0; i++) {
+      if (menu[i].act == selAct && menu[i].arg == selArg) found = i;
+    }
+    if (found >= 0) menuSel = found;
+  } else {
+    menuSel = 0;
+  }
+  menuSel = constrain(menuSel, 0, menuCount - 1);
+  applyMenuSelection(false);
+}
+
+void showMenu(bool keepSelection) {
+  if (!keepSelection) menuId = MenuId::Main;
+  zoomSel = -1;  // beim Öffnen immer aus dem Kreis heraus zoomen
+  renderMenu(keepSelection);
+  loadScreen(scrMenu, View::Menu);
+}
+
+void enterSub(MenuId id) {
+  mainSel = menuSel;
+  menuId = id;
+  menuSel = 0;
+  renderMenu(false);
+}
+
+// Eine Ebene zurück: Untermenü -> Hauptmenü -> Statusanzeige
+void menuUp() {
+  if (menuId == MenuId::Main) {
+    showStatus();
+    return;
+  }
+  menuId = MenuId::Main;
+  buildMenuItems();
+  menuSel = 0;
+  renderMenu(false);
+  menuSel = constrain(mainSel, 0, menuCount - 1);
+  applyMenuSelection(false);
+}
+
+// ---------------------------------------------------------------
+// Wert einstellen
+// ---------------------------------------------------------------
+void buildEditScreen() {
+  scrEdit = makeScreen();
+  eRing = makeRing(scrEdit, 440, 22, COL_ACCENT);
+  eTitle = makeLabel(scrEdit, &lv_font_montserrat_26, 0, -112, 320);
+  eValue = makeLabel(scrEdit, &lv_font_montserrat_48, 0, -28, 320);
+  eUnit = makeLabel(scrEdit, &lv_font_montserrat_20, 0, 26, 320, COL_DIM);
+  eInfo = makeLabel(scrEdit, &lv_font_montserrat_22, 0, 82, 320);
+  eHint = makeLabel(scrEdit, &lv_font_montserrat_16, 0, 150, 280, COL_DIM);
+}
+
+float jogStep() { return MOVE_STEPS[moveStepIdx]; }
+
+bool isChoice() { return editAct == Act::MoveStep || editAct == Act::ZStep; }
+
+void renderEdit() {
+  char buf[64];
+  if (!editLive) {
+    bool percent = editAct == Act::Fan || editAct == Act::Speed ||
+                   editAct == Act::Flow || editAct == Act::Brightness;
+    if (editAct == Act::MoveStep) snprintf(buf, sizeof(buf), "%g", MOVE_STEPS[editValue]);
+    else if (editAct == Act::ZStep) snprintf(buf, sizeof(buf), "%g", Z_STEPS[editValue]);
+    else snprintf(buf, sizeof(buf), percent ? "%d %%" : "%d", editValue);
+    setText(eValue, buf);
+
+    int span = editMax - editMin;
+    bool hot = editAct == Act::HotendTemp || editAct == Act::FilTemp;
+    setRing(eRing, span > 0 ? (editValue - editMin) * 1000 / span : 0,
+            hot ? COL_HOT : editAct == Act::BedTemp ? COL_BED : COL_ACCENT);
+
+    buf[0] = '\0';
+    if (hot) snprintf(buf, sizeof(buf), "Ist: %.0f C", st.hotend);
+    else if (editAct == Act::BedTemp) snprintf(buf, sizeof(buf), "Ist: %.0f C", st.bed);
+    setText(eInfo, buf);
+    return;
+  }
+
+  int total = liveSent + livePending;
+  if (editAct == Act::ZOffset) {
+    snprintf(buf, sizeof(buf), "%+.3f", liveBase + total * Z_STEPS[zStepIdx]);
+    setText(eValue, buf);
+    snprintf(buf, sizeof(buf), "Klipper: %+.3f mm", st.zOffset);
+    setText(eInfo, buf);
+  } else {
+    snprintf(buf, sizeof(buf), jogStep() < 1 ? "%+.1f" : "%+.0f", total * jogStep());
+    setText(eValue, buf);
+    setText(eInfo, livePending ? "sendet ..." : "");
+  }
+}
+
+void showEdit(Act a, int arg = 0) {
+  editAct = a;
+  editArg = arg;
+  editLive = false;
+  livePending = 0;
+  liveSent = 0;
+  const char *title = "";
+  const char *unit = "";
+  char fanTitle[32];
+
+  switch (a) {
+    case Act::HotendTemp:
+      title = "Hotend"; unit = "Zieltemperatur C";
+      editMin = 0; editMax = st.maxHotend; editStep = 5;
+      editValue = st.hotendTarget > 0 ? (int)lroundf(st.hotendTarget) : PREHEAT_PLA_HOTEND;
+      break;
+    case Act::BedTemp:
+      title = "Bett"; unit = "Zieltemperatur C";
+      editMin = 0; editMax = st.maxBed; editStep = 5;
+      editValue = st.bedTarget > 0 ? (int)lroundf(st.bedTarget) : PREHEAT_PLA_BED;
+      break;
+    case Act::FilTemp:
+      title = "Filament"; unit = "Temperatur zum Laden C";
+      editMin = st.minExtrude; editMax = st.maxHotend; editStep = 5;
+      editValue = filamentTemp;
+      break;
+    case Act::Fan:
+      if (arg < 0) {
+        title = "Bauteilluefter";
+        editValue = (int)lroundf(st.fanSpeed * 10) * 10;
+      } else {
+        strlcpy(fanTitle, st.fanNames[arg], sizeof(fanTitle));
+        title = fanTitle;
+        editValue = (int)lroundf(st.fanSpeeds[arg] * 10) * 10;
+      }
+      unit = "Drehzahl";
+      editMin = 0; editMax = 100; editStep = 10;
+      break;
+    case Act::Speed:
+      title = "Tempo"; unit = "Geschwindigkeit (M220)";
+      editMin = 10; editMax = 300; editStep = 5;
+      editValue = (int)lroundf(st.speedFactor * 100);
+      break;
+    case Act::Flow:
+      title = "Flussrate"; unit = "Extrusion (M221)";
+      editMin = 50; editMax = 150; editStep = 1;
+      editValue = (int)lroundf(st.extrudeFactor * 100);
+      break;
+    case Act::Brightness:
+      title = "Helligkeit"; unit = "Display";
+      editMin = 10; editMax = 100; editStep = 5;
+      editValue = brightness;
+      break;
+    case Act::MoveStep:
+      title = "Schritt"; unit = "mm je Rastung";
+      editMin = 0; editMax = 2; editStep = 1; editValue = moveStepIdx;
+      break;
+    case Act::ZStep:
+      title = "Schritt"; unit = "mm je Rastung";
+      editMin = 0; editMax = 4; editStep = 1; editValue = zStepIdx;
+      break;
+    case Act::ZOffset:
+      editLive = true; title = "Z-Offset"; unit = "mm, wird sofort gesendet";
+      liveBase = st.zOffset;
+      break;
+    case Act::JogX: editLive = true; title = "X bewegen"; unit = "mm relativ"; break;
+    case Act::JogY: editLive = true; title = "Y bewegen"; unit = "mm relativ"; break;
+    case Act::JogZ: editLive = true; title = "Z bewegen"; unit = "mm relativ"; break;
+    default: return;
+  }
+
+  if (!editLive) editValue = constrain(editValue, editMin, editMax);
+  setHidden(eRing, editLive);
+  setText(eTitle, title);
+  setText(eUnit, unit);
+  setText(eHint, editLive ? "Drehen = bewegen\nDruecken = fertig"
+                          : "Druecken = setzen\nLang = abbrechen");
+  renderEdit();
+  loadScreen(scrEdit, View::Edit);
+}
+
+void flushLive() {
+  if (!editLive || livePending == 0) return;
+  char g[128];
+  float d = livePending * jogStep();
+  switch (editAct) {
+    case Act::ZOffset:
+      snprintf(g, sizeof(g), "SET_GCODE_OFFSET Z_ADJUST=%.3f%s", livePending * Z_STEPS[zStepIdx],
+               axisHomed('z') ? " MOVE=1" : "");
+      break;
+    case Act::JogX: snprintf(g, sizeof(g), "G91\nG1 X%.2f F%d\nG90", d, JOG_FEED_XY); break;
+    case Act::JogY: snprintf(g, sizeof(g), "G91\nG1 Y%.2f F%d\nG90", d, JOG_FEED_XY); break;
+    case Act::JogZ: snprintf(g, sizeof(g), "G91\nG1 Z%.2f F%d\nG90", d, JOG_FEED_Z); break;
+    default: return;
+  }
+  if (mrGcode(g)) {
+    liveSent += livePending;
+    livePending = 0;
+  }
+  lastLiveSend = millis();
+}
+
+void sendEdit() {
+  char g[96];
+  bool ok = true;
+  switch (editAct) {
+    case Act::HotendTemp:
+      snprintf(g, sizeof(g), "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=%d", editValue);
+      ok = mrGcode(g);
+      break;
+    case Act::BedTemp:
+      snprintf(g, sizeof(g), "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=%d", editValue);
+      ok = mrGcode(g);
+      break;
+    case Act::Fan:
+      if (editArg >= 0) snprintf(g, sizeof(g), "SET_FAN_SPEED FAN=%s SPEED=%.1f", st.fanNames[editArg], editValue / 100.0f);
+      else if (editValue == 0) strlcpy(g, "M107", sizeof(g));
+      else snprintf(g, sizeof(g), "M106 S%d", (editValue * 255 + 50) / 100);
+      ok = mrGcode(g);
+      break;
+    case Act::Speed:
+      snprintf(g, sizeof(g), "M220 S%d", editValue);
+      ok = mrGcode(g);
+      break;
+    case Act::Flow:
+      snprintf(g, sizeof(g), "M221 S%d", editValue);
+      ok = mrGcode(g);
+      break;
+    case Act::Brightness:
+      brightness = editValue;
+      prefs.putInt("bright", brightness);
+      toast("Helligkeit gespeichert", COL_OK, 1500);
+      return;
+    case Act::FilTemp: filamentTemp = editValue; return;
+    case Act::MoveStep: moveStepIdx = editValue; return;
+    case Act::ZStep: zStepIdx = editValue; return;
+    default:
+      return;
+  }
+  if (ok) toast("Gesendet", COL_OK, 1200);
+  else queueFullToast();
+}
+
+// ---------------------------------------------------------------
+// Rückfrage
+// ---------------------------------------------------------------
+void buildConfirmScreen() {
+  scrConfirm = makeScreen();
+  cTitle = makeLabel(scrConfirm, &lv_font_montserrat_30, 0, -120, 320);
+  cText = makeLabel(scrConfirm, &lv_font_montserrat_20, 0, -45, 340, COL_DIM);
+  cNo = makeLabel(scrConfirm, &lv_font_montserrat_30, -85, 70, 140);
+  cYes = makeLabel(scrConfirm, &lv_font_montserrat_30, 85, 70, 140);
+  for (lv_obj_t *b : {cNo, cYes}) {
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(b, 18, 0);
+    lv_obj_set_style_pad_ver(b, 14, 0);
+  }
+  lv_label_set_text(cNo, "Nein");
+  lv_label_set_text(cYes, "Ja");
+  cHint = makeLabel(scrConfirm, &lv_font_montserrat_16, 0, 160, 260, COL_DIM);
+  lv_label_set_text(cHint, "Drehen = waehlen\nDruecken = bestaetigen");
+}
+
+void renderConfirm() {
+  // Gefährliche Rückfragen (Not-Aus, Abbrechen, Herunterfahren) ganz in Rot
+  bool danger = dangerous(confirmAct);
+  uint32_t noCol = danger ? 0x7A1E19 : COL_ACCENT;
+  lv_obj_set_style_bg_color(cNo, col(confirmYes ? COL_RING : noCol), 0);
+  lv_obj_set_style_bg_color(cYes, col(confirmYes ? (danger ? COL_ERR : COL_OK) : COL_RING), 0);
+  setTextColor(cTitle, danger ? COL_ERR : COL_TEXT);
+}
+
+void askConfirm(Act a, const char *title, const char *text, const char *arg = "", int num = 0) {
+  confirmReturn = view;
+  confirmAct = a;
+  confirmNum = num;
+  confirmYes = false;  // sicherer Standard
+  strlcpy(confirmArg, arg, sizeof(confirmArg));
+  lv_label_set_text(cTitle, title);
+  lv_label_set_text(cText, text);
+  renderConfirm();
+  loadScreen(scrConfirm, View::Confirm);
+}
+
+void showFiles(bool refetch);
+
+void leaveConfirm() {
+  if (confirmReturn == View::Files) showFiles(false);
+  else if (confirmReturn == View::Menu) showMenu(true);
+  else showStatus();
+}
+
+bool buildScript(Act a, char *g, size_t len);
+
+void runConfirmed() {
+  bool ok = true;
+  bool toMenu = confirmReturn == View::Menu;
+  char g[160];
+  switch (confirmAct) {
+    case Act::Cancel:
+      ok = mrCancel();
+      if (ok) toast("Druck wird abgebrochen", COL_WARN);
+      toMenu = false;
+      break;
+    case Act::EmergencyStop:
+      ok = mrEmergencyStop();
+      if (ok) toast("NOT-AUS ausgeloest", COL_ERR, 4000);
+      toMenu = false;
+      break;
+    case Act::FirmwareRestart:
+      ok = mrFirmwareRestart();
+      if (ok) toast("Firmware startet neu", COL_WARN);
+      toMenu = false;
+      break;
+    case Act::KlipperRestart:
+      ok = mrPost("/printer/restart", "Klipper-Neustart");
+      if (ok) toast("Klipper startet neu", COL_WARN);
+      toMenu = false;
+      break;
+    case Act::HostReboot:
+      ok = mrPost("/machine/reboot", "Pi-Neustart");
+      if (ok) toast("Drucker startet neu", COL_WARN);
+      toMenu = false;
+      break;
+    case Act::HostShutdown:
+      ok = mrPost("/machine/shutdown", "Herunterfahren");
+      if (ok) toast("Drucker faehrt herunter", COL_WARN);
+      toMenu = false;
+      break;
+    case Act::StartPrint:
+      ok = mrStartPrint(confirmArg);
+      if (ok) toast("Druck startet", COL_OK);
+      toMenu = false;
+      break;
+    case Act::WifiSetup:
+      ok = mrWifiSetup();  // der Einrichtungsbildschirm erscheint von selbst
+      toMenu = false;
+      break;
+    default:
+      // G-Code mit Rückfrage (Mesh, Z-Offset speichern)
+      if (buildScript(confirmAct, g, sizeof(g))) {
+        ok = mrGcode(g);
+        if (ok) toast("Gesendet", COL_OK, 1500);
+      }
+      break;
+  }
+  if (!ok) queueFullToast();
+  if (toMenu) showMenu(true);
+  else showStatus();
+}
+
+// ---------------------------------------------------------------
+// Dateiauswahl
+// ---------------------------------------------------------------
+void buildFilesScreen() {
+  scrFiles = makeScreen();
+  fRing = makeRing(scrFiles, 464, 8, COL_ACCENT);
+  fTitle = makeLabel(scrFiles, &lv_font_montserrat_22, 0, -172, 260, COL_DIM);
+  fRoller = makeRoller(scrFiles);
+  lv_obj_set_style_text_font(fRoller, &lv_font_montserrat_22, LV_PART_MAIN);
+  lv_obj_set_style_text_font(fRoller, &lv_font_montserrat_22, LV_PART_SELECTED);
+  fHint = makeLabel(scrFiles, &lv_font_montserrat_16, 0, 182, 240, COL_DIM);
+  lv_label_set_text(fHint, "Lang druecken = zurueck");
+}
+
+int fileItemCount() { return filesWaiting ? 1 : files.count + 1; }  // + "Zurueck"
+
+void applyFileSelection(bool animate) {
+  lv_roller_set_selected(fRoller, fileSel, animate ? LV_ANIM_ON : LV_ANIM_OFF);
+  int n = fileItemCount();
+  setRing(fRing, n > 1 ? fileSel * 1000 / (n - 1) : 1000, COL_ACCENT);
+}
+
+void renderFiles() {
+  if (filesWaiting) {
+    setText(fTitle, "Lade Dateien ...");
+    lv_roller_set_options(fRoller, "...", LV_ROLLER_MODE_NORMAL);
+    fileSel = 0;
+    applyFileSelection(false);
+    return;
+  }
+
+  static char opts[MAX_FILES * 32 + 32];
+  opts[0] = '\0';
+  for (int i = 0; i < files.count; i++) {
+    char name[30];
+    const char *b = baseName(files.paths[i]);
+    if (strlen(b) > 26) snprintf(name, sizeof(name), "%.24s..", b);
+    else strlcpy(name, b, sizeof(name));
+    strlcat(opts, name, sizeof(opts));
+    strlcat(opts, "\n", sizeof(opts));
+  }
+  strlcat(opts, LV_SYMBOL_LEFT " Zurueck", sizeof(opts));
+  lv_roller_set_options(fRoller, opts, LV_ROLLER_MODE_NORMAL);
+
+  char title[40];
+  if (!files.ok) strlcpy(title, "Fehler beim Laden", sizeof(title));
+  else if (files.count == 0) strlcpy(title, "Keine Dateien", sizeof(title));
+  else snprintf(title, sizeof(title), "Neueste %d Dateien", files.count);
+  setText(fTitle, title);
+
+  fileSel = constrain(fileSel, 0, fileItemCount() - 1);
+  applyFileSelection(false);
+}
+
+void showFiles(bool refetch) {
+  if (refetch) {
+    moonrakerFiles(files);
+    filesSeqAtRequest = files.seq;
+    if (!mrRequestFiles()) {
+      queueFullToast();
+      return;
+    }
+    filesWaiting = true;
+    fileSel = 0;
+  }
+  renderFiles();
+  loadScreen(scrFiles, View::Files);
+}
+
+// ---------------------------------------------------------------
+// Druckerauswahl: die Drucker im Kreis angeordnet, Details in der Mitte
+// ---------------------------------------------------------------
+constexpr int MAX_NODES = MAX_FOUND + 1;  // + "WLAN einrichten"
+constexpr int NODE_RADIUS = 178;          // Abstand der Kreise von der Mitte
+constexpr int NODE_SIZE = 70;
+constexpr int NODE_SIZE_SEL = 88;
+constexpr uint32_t CHOOSER_DARK_MS = 30000;  // ohne Bedienung dunkel (wie im LCD-Projekt)
+constexpr uint32_t RECONNECT_MS = 15000;     // Verbindung weg: so lange warten, dann Auswahl
+
+lv_obj_t *scrChooser, *kScan, *kTitle, *kName, *kState, *kTemps, *kHost, *kHint;
+lv_obj_t *kNode[MAX_NODES], *kNodeArc[MAX_NODES], *kNodeLbl[MAX_NODES];
+int kLaidOut = -1;  // Anzahl Kreise der letzten Anordnung
+
+void wakeDisplay() {
+  if (!chooserDimmed) return;
+  chooserDimmed = false;
+  boardSetBrightness(brightness);
+}
+
+const char *foundStateText(const FoundPrinter &p, char *buf, size_t len) {
+  switch (p.state) {
+    case FoundState::Printing: snprintf(buf, len, "druckt %u%%", p.progress); break;
+    case FoundState::Paused: snprintf(buf, len, "pausiert %u%%", p.progress); break;
+    case FoundState::Complete: strlcpy(buf, "fertig", len); break;
+    case FoundState::Starting: strlcpy(buf, "Klipper startet", len); break;
+    case FoundState::KlipperError: strlcpy(buf, "Fehler", len); break;
+    case FoundState::KlipperOff: strlcpy(buf, "Klipper aus", len); break;
+    case FoundState::Locked: strlcpy(buf, "gesperrt", len); break;
+    default: strlcpy(buf, "bereit", len); break;
+  }
+  return buf;
+}
+
+uint32_t foundStateColor(FoundState s) {
+  switch (s) {
+    case FoundState::Printing: return COL_ACCENT;
+    case FoundState::Paused:
+    case FoundState::Starting: return COL_WARN;
+    case FoundState::KlipperError: return COL_ERR;
+    case FoundState::KlipperOff:
+    case FoundState::Locked: return COL_DIM;
+    default: return COL_OK;
+  }
+}
+
+// Kürzel im Kreis: "blv-cube" -> "BC", "hypercube" -> "HY", IP -> letzte Zahl
+void initials(const char *name, char *out, size_t len) {
+  if (isdigit((unsigned char)name[0]) && strchr(name, '.')) {
+    strlcpy(out, strrchr(name, '.') + 1, len);
+    return;
+  }
+  char a = name[0] ? name[0] : '?';
+  char b = name[0] ? name[1] : '\0';
+  for (const char *q = name + 1; *q; q++) {
+    if ((*q == '-' || *q == '_' || *q == ' ') && q[1]) {
+      b = q[1];
+      break;
+    }
+  }
+  out[0] = (char)toupper((unsigned char)a);
+  out[1] = b ? (char)toupper((unsigned char)b) : '\0';
+  out[2] = '\0';
+}
+
+void buildChooserScreen() {
+  scrChooser = makeScreen();
+  kScan = makeRing(scrChooser, 476, 4, COL_ACCENT);  // Fortschritt des Netzscans
+
+  for (int i = 0; i < MAX_NODES; i++) {
+    lv_obj_t *n = lv_obj_create(scrChooser);
+    lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(n, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(n, NODE_SIZE, NODE_SIZE);
+    lv_obj_set_style_radius(n, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(n, col(0x14171C), 0);
+    lv_obj_set_style_bg_opa(n, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(n, 2, 0);
+    lv_obj_set_style_pad_all(n, 0, 0);
+    kNodeArc[i] = makeRing(n, NODE_SIZE - 12, 5, COL_ACCENT);  // Druckfortschritt
+    lv_obj_set_style_arc_opa(kNodeArc[i], LV_OPA_TRANSP, LV_PART_MAIN);
+    kNodeLbl[i] = lv_label_create(n);
+    lv_obj_set_style_text_font(kNodeLbl[i], &lv_font_montserrat_20, 0);
+    lv_obj_center(kNodeLbl[i]);
+    setHidden(n, true);
+    kNode[i] = n;
+  }
+
+  kTitle = makeLabel(scrChooser, &lv_font_montserrat_16, 0, -94, 200, COL_DIM);
+  kName = makeLabel(scrChooser, &lv_font_montserrat_28, 0, -56, 220);
+  lv_label_set_long_mode(kName, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  kState = makeLabel(scrChooser, &lv_font_montserrat_24, 0, -16, 230);
+  kTemps = makeLabel(scrChooser, &lv_font_montserrat_18, 0, 20, 230, COL_DIM);
+  kHost = makeLabel(scrChooser, &lv_font_montserrat_16, 0, 48, 210, COL_DIM);
+  kHint = makeLabel(scrChooser, &lv_font_montserrat_14, 0, 86, 190, COL_DIM);
+}
+
+int chooserCount() { return disc.count + 1; }
+
+// Kreise gleichmäßig verteilen, der erste oben
+void layoutNodes(int n) {
+  if (n == kLaidOut) return;
+  kLaidOut = n;
+  for (int i = 0; i < MAX_NODES; i++) {
+    setHidden(kNode[i], i >= n);
+    if (i >= n) continue;
+    float a = (-90.0f + 360.0f * i / n) * (float)M_PI / 180.0f;
+    lv_obj_align(kNode[i], LV_ALIGN_CENTER, (int)lroundf(NODE_RADIUS * cosf(a)),
+                 (int)lroundf(NODE_RADIUS * sinf(a)));
+  }
+}
+
+void styleNode(int i, bool selected, uint32_t color, const char *text, int progress) {
+  lv_obj_t *n = kNode[i];
+  int size = selected ? NODE_SIZE_SEL : NODE_SIZE;
+  if (lv_obj_get_width(n) != size) lv_obj_set_size(n, size, size);
+  lv_obj_set_style_border_width(n, selected ? 4 : 2, 0);
+  lv_obj_set_style_border_color(n, col(selected ? color : COL_RING), 0);
+  lv_obj_set_style_bg_color(n, col(selected ? 0x1C2633 : 0x14171C), 0);
+  setText(kNodeLbl[i], text);
+  setTextColor(kNodeLbl[i], selected ? COL_TEXT : color);
+  setHidden(kNodeArc[i], progress < 0);
+  if (progress >= 0) setRing(kNodeArc[i], progress * 10, color);
+}
+
+void renderChooser(bool force) {
+  moonrakerDiscovery(disc);
+  if (!force && disc.seq == discSeqShown && chooserWifiShown == st.wifiOk) return;
+  discSeqShown = disc.seq;
+  chooserWifiShown = st.wifiOk;
+
+  int n = chooserCount();
+  // Auswahl am Host festhalten, damit sie nicht springt, wenn Drucker dazukommen
+  int sel = -1;
+  if (!strcmp(chooserKey, "#wifi")) sel = n - 1;
+  for (int i = 0; i < disc.count && sel < 0; i++) {
+    if (!strcmp(disc.items[i].host, chooserKey)) sel = i;
+  }
+  if (sel < 0) sel = constrain(chooserSel, 0, n - 1);
+  chooserSel = sel;
+
+  layoutNodes(n);
+  char buf[48];
+  for (int i = 0; i < disc.count; i++) {
+    const FoundPrinter &p = disc.items[i];
+    initials(p.name, buf, sizeof(buf));
+    bool job = p.state == FoundState::Printing || p.state == FoundState::Paused;
+    styleNode(i, i == sel, foundStateColor(p.state), buf, job ? p.progress : -1);
+  }
+  styleNode(n - 1, sel == n - 1, COL_WARN, LV_SYMBOL_WIFI, -1);
+
+  setHidden(kScan, !disc.scanning);
+  if (disc.scanning) setRing(kScan, disc.scanProgress * 10, COL_ACCENT);
+
+  if (!st.wifiOk) setText(kTitle, "WLAN getrennt");
+  else if (disc.scanning) setText(kTitle, "Suche Drucker ...");
+  else setText(kTitle, disc.count ? "Drucker waehlen" : "Kein Drucker gefunden");
+
+  if (sel == n - 1) {
+    setText(kName, "WLAN einrichten");
+    setText(kState, "");
+    snprintf(buf, sizeof(buf), "Netz: %s", st.ssid[0] ? st.ssid : "-");
+    setText(kTemps, buf);
+    setText(kHost, "");
+    setText(kHint, "Klick = starten\nLang = neu suchen");
+    return;
+  }
+
+  const FoundPrinter &p = disc.items[sel];
+  setText(kName, p.name);
+  setText(kState, foundStateText(p, buf, sizeof(buf)));
+  setTextColor(kState, foundStateColor(p.state));
+  if (p.hotend >= 0 && p.bed >= 0) snprintf(buf, sizeof(buf), "Hotend %d  Bett %d C", p.hotend, p.bed);
+  else buf[0] = '\0';
+  setText(kTemps, buf);
+  snprintf(buf, sizeof(buf), "%s:%u", p.host, p.port);
+  setText(kHost, buf);
+  setText(kHint, p.state == FoundState::Locked ? "Freigabe fehlt:\ntrusted_clients"
+                                               : "Klick = verbinden\nLang = neu suchen");
+}
+
+void showChooser(bool rescan) {
+  sessionActive = false;
+  lostSince = 0;
+  if (!mrChooser(rescan)) queueFullToast();
+  // zuletzt gewählten Drucker vorwählen
+  if (st.host[0]) strlcpy(chooserKey, st.host, sizeof(chooserKey));
+  wakeDisplay();
+  lastInputAt = millis();
+  renderChooser(true);
+  loadScreen(scrChooser, View::Chooser);
+}
+
+void chooserRotate(int detents) {
+  int n = chooserCount();
+  chooserSel = wrapSel(chooserSel + detents, n);
+  if (chooserSel == n - 1) strlcpy(chooserKey, "#wifi", sizeof(chooserKey));
+  else strlcpy(chooserKey, disc.items[chooserSel].host, sizeof(chooserKey));
+  renderChooser(true);
+}
+
+void chooserPress() {
+  if (chooserSel >= disc.count) {
+    if (!mrWifiSetup()) queueFullToast();  // der Einrichtungsbildschirm erscheint von selbst
+    return;
+  }
+  const FoundPrinter &p = disc.items[chooserSel];
+  if (p.state == FoundState::Locked) {
+    toast("Kein Zugriff: Display in\ntrusted_clients eintragen", COL_ERR, 4000);
+    return;
+  }
+  if (!mrSelectPrinter(p.host, p.port)) {
+    queueFullToast();
+    return;
+  }
+  sessionActive = true;
+  strlcpy(sessionName, p.name, sizeof(sessionName));
+  lostSince = millis();  // gilt als "noch nicht verbunden", bis Moonraker antwortet
+  showStatus();
+}
+
+// ---------------------------------------------------------------
+// WLAN-Einrichtung
+// ---------------------------------------------------------------
+void buildSetupScreen() {
+  scrSetup = makeScreen();
+  makeRing(scrSetup, 464, 8, COL_WARN);
+  wTitle = makeLabel(scrSetup, &lv_font_montserrat_26, 0, -178, 260);
+  lv_label_set_text(wTitle, LV_SYMBOL_WIFI " WLAN einrichten");
+#if LV_USE_QRCODE
+  // QR-Code mit der Handykamera scannen = mit dem Einrichtungs-WLAN verbinden
+  wQr = lv_qrcode_create(scrSetup);
+  lv_qrcode_set_size(wQr, 150);
+  lv_qrcode_set_dark_color(wQr, col(0x000000));
+  lv_qrcode_set_light_color(wQr, col(0xFFFFFF));
+  lv_obj_set_style_border_color(wQr, col(0xFFFFFF), 0);
+  lv_obj_set_style_border_width(wQr, 8, 0);
+  lv_obj_align(wQr, LV_ALIGN_CENTER, 0, -62);
+  wName = makeLabel(scrSetup, &lv_font_montserrat_24, 0, 42, 340);
+  wInfo = makeLabel(scrSetup, &lv_font_montserrat_16, 0, 100, 330, COL_DIM);
+#else
+  wQr = nullptr;
+  wName = makeLabel(scrSetup, &lv_font_montserrat_28, 0, -50, 340);
+  wInfo = makeLabel(scrSetup, &lv_font_montserrat_18, 0, 40, 330, COL_DIM);
+#endif
+  wHint = makeLabel(scrSetup, &lv_font_montserrat_16, 0, 170, 260, COL_DIM);
+}
+
+void renderSetup() {
+  if (strcmp(lv_label_get_text(wName), st.apName) == 0) return;
+  setText(wName, st.apName);
+#if LV_USE_QRCODE
+  char qr[64];
+  snprintf(qr, sizeof(qr), "WIFI:T:nopass;S:%s;;", st.apName);
+  lv_qrcode_update(wQr, qr, strlen(qr));
+  setText(wInfo, "Code scannen oder mit diesem\nWLAN verbinden. Sonst im\nBrowser 192.168.4.1 oeffnen.");
+#else
+  setText(wInfo, "Mit diesem WLAN verbinden.\nDie Einrichtungsseite oeffnet\nsich, sonst im Browser\n192.168.4.1 aufrufen.");
+#endif
+  setText(wHint, st.ssid[0] ? "Lang druecken = abbrechen" : "");
+}
+
+void showSetup() {
+  wakeDisplay();
+  renderSetup();
+  loadScreen(scrSetup, View::Setup);
+}
+
+// ---------------------------------------------------------------
+// Menüaktionen
+// ---------------------------------------------------------------
+void sendSimple(const char *gcode, const char *msg) {
+  if (mrGcode(gcode)) toast(msg, COL_OK);
+  else queueFullToast();
+}
+
+// Extruderfahrt in Stücken bis max_extrude_only_distance
+void addExtrude(char *g, size_t len, float length, int feed) {
+  float rest = fabsf(length);
+  float sign = length < 0 ? -1 : 1;
+  char line[32];
+  while (rest > 0.0005f) {
+    float part = std::min(rest, st.extrudeChunk);
+    snprintf(line, sizeof(line), "\nG1 E%g F%d", sign * part, feed);
+    strlcat(g, line, len);
+    rest -= part;
+  }
+}
+
+// G-Code zu einem Menüpunkt. false = kein G-Code-Punkt.
+bool buildScript(Act a, char *g, size_t len) {
+  const char *home = allHomed() ? "" : "G28\n";
+  int arg = confirmNum;
+  switch (a) {
+    case Act::ZTilt: snprintf(g, len, "%sZ_TILT_ADJUST\nG28 Z", home); return true;
+    case Act::Qgl: snprintf(g, len, "%sQUAD_GANTRY_LEVEL\nG28 Z", home); return true;
+    case Act::MotorsOff: strlcpy(g, "M84", len); return true;
+    case Act::Cooldown: strlcpy(g, "TURN_OFF_HEATERS", len); return true;
+    case Act::ZReset:
+      snprintf(g, len, "SET_GCODE_OFFSET Z=0%s", axisHomed('z') ? " MOVE=1" : "");
+      return true;
+    case Act::ZSave:
+      snprintf(g, len, "%s\nSAVE_CONFIG", st.zProbe ? "Z_OFFSET_APPLY_PROBE" : "Z_OFFSET_APPLY_ENDSTOP");
+      return true;
+    case Act::MeshCalibrate: snprintf(g, len, "%sBED_MESH_CALIBRATE", home); return true;
+    case Act::MeshLoad: strlcpy(g, "BED_MESH_PROFILE LOAD=default", len); return true;
+    case Act::MeshClear: strlcpy(g, "BED_MESH_CLEAR", len); return true;
+    case Act::MeshSave:
+      snprintf(g, len, "BED_MESH_PROFILE SAVE=%s\nSAVE_CONFIG",
+               st.meshProfile[0] ? st.meshProfile : "default");
+      return true;
+    case Act::Preheat:
+      snprintf(g, len,
+               "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=%d\n"
+               "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=%d",
+               arg ? PREHEAT_PETG_HOTEND : PREHEAT_PLA_HOTEND,
+               arg ? PREHEAT_PETG_BED : PREHEAT_PLA_BED);
+      return true;
+    case Act::Home: {
+      static const char *const cmds[] = {"G28", "G28 X Y", "G28 X", "G28 Y", "G28 Z"};
+      strlcpy(g, cmds[constrain(arg, 0, 4)], len);
+      return true;
+    }
+    case Act::FilLoad:
+    case Act::FilUnload: {
+      // Aufheizen und warten, dann Makro oder eingebauter Ablauf (Direktantrieb)
+      bool load = a == Act::FilLoad;
+      if (load ? st.hasLoadMacro : st.hasUnloadMacro) {
+        snprintf(g, len, "M109 S%d\n%s TEMP=%d", filamentTemp,
+                 load ? "LOAD_FILAMENT" : "UNLOAD_FILAMENT", filamentTemp);
+        return true;
+      }
+      snprintf(g, len, "SAVE_GCODE_STATE NAME=knob_fil\nM109 S%d\nM83", filamentTemp);
+      if (load) {
+        addExtrude(g, len, 50, 1200);
+        addExtrude(g, len, 30, 300);
+      } else {
+        addExtrude(g, len, 5, 300);   // Spitze kurz anschmelzen
+        addExtrude(g, len, -60, 1200);
+      }
+      strlcat(g, "\nRESTORE_GCODE_STATE NAME=knob_fil", len);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+void runAction(const MenuItem &item) {
+  Act a = item.act;
+  char g[160];
+  confirmNum = item.arg;
+  switch (a) {
+    case Act::Back: menuUp(); return;
+    case Act::Sub: enterSub((MenuId)item.arg); return;
+    case Act::Files: showFiles(true); return;
+    case Act::ChangePrinter: showChooser(false); return;
+    case Act::WifiSetup:
+      askConfirm(Act::WifiSetup, "WLAN neu?",
+                 "Das Display trennt sich vom Netz\nund oeffnet ein Einrichtungs-WLAN.");
+      return;
+    case Act::Pause:
+      if (mrPause()) toast("Pausiere ...", COL_WARN); else queueFullToast();
+      showStatus();
+      return;
+    case Act::Resume:
+      if (mrResume()) toast("Setze fort ...", COL_OK); else queueFullToast();
+      showStatus();
+      return;
+    case Act::Cancel:
+      askConfirm(Act::Cancel, "Druck abbrechen?", baseName(st.filename));
+      return;
+    case Act::EmergencyStop:
+      askConfirm(Act::EmergencyStop, "Sicher?", "Not-Aus: Klipper stoppt sofort.\nDanach Firmware-Neustart.");
+      return;
+    case Act::FirmwareRestart:
+      askConfirm(Act::FirmwareRestart, "Firmware-Neustart?",
+                 st.message[0] && fault() ? st.message : "Klipper und Drucker neu starten");
+      return;
+    case Act::KlipperRestart:
+      askConfirm(Act::KlipperRestart, "Klipper neu?", "RESTART, z. B. nach einer\nAenderung an der printer.cfg");
+      return;
+    case Act::HostReboot:
+      askConfirm(Act::HostReboot, "Neu starten?", "Der Rechner des Druckers\n(Pi) startet neu.");
+      return;
+    case Act::HostShutdown:
+      askConfirm(Act::HostShutdown, "Herunterfahren?", "Der Pi geht aus. Wieder an\nnur per Stromstecker.");
+      return;
+    case Act::ZSave:
+      askConfirm(Act::ZSave, "Z-Offset speichern?", "SAVE_CONFIG:\nKlipper startet neu", "", item.arg);
+      return;
+    case Act::MeshCalibrate:
+      askConfirm(Act::MeshCalibrate, "Mesh kalibrieren?", "Das Bett wird vermessen.", "", item.arg);
+      return;
+    case Act::MeshSave:
+      askConfirm(Act::MeshSave, "Mesh speichern?", "SAVE_CONFIG:\nKlipper startet neu", "", item.arg);
+      return;
+    case Act::JogX:
+    case Act::JogY:
+    case Act::JogZ: {
+      char axis = a == Act::JogX ? 'x' : a == Act::JogY ? 'y' : 'z';
+      if (!axisHomed(axis)) {
+        toast("Erst Homing ausfuehren", COL_WARN);
+        return;
+      }
+      showEdit(a);
+      return;
+    }
+    default:
+      if (buildScript(a, g, sizeof(g))) {
+        const char *msg = a == Act::FilLoad ? "Heizt auf, laedt dann"
+                        : a == Act::FilUnload ? "Heizt auf, entlaedt dann" : "Gesendet";
+        sendSimple(g, msg);
+        renderMenu(true);  // das Menü bleibt offen
+      } else {
+        showEdit(a, item.arg);
+      }
+      return;
+  }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------
+// Öffentliche Funktionen
+// ---------------------------------------------------------------
+void uiBegin() {
+  prefs.begin("knob", false);
+  brightness = constrain(prefs.getInt("bright", DISPLAY_BRIGHTNESS), 10, 100);
+  boardSetBrightness(brightness);
+
+  buildStatus();
+  buildMenuScreen();
+  buildEditScreen();
+  buildConfirmScreen();
+  buildFilesScreen();
+  buildChooserScreen();
+  buildSetupScreen();
+
+  toastLbl = lv_label_create(lv_layer_top());
+  lv_obj_set_width(toastLbl, 330);
+  lv_obj_align(toastLbl, LV_ALIGN_CENTER, 0, 130);
+  lv_obj_set_style_text_font(toastLbl, &lv_font_montserrat_20, 0);
+  lv_obj_set_style_text_color(toastLbl, col(COL_TEXT), 0);
+  lv_obj_set_style_text_align(toastLbl, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_bg_opa(toastLbl, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(toastLbl, 16, 0);
+  lv_obj_set_style_pad_all(toastLbl, 12, 0);
+  setHidden(toastLbl, true);
+
+  renderStatus();
+  lv_screen_load(scrStatus);
+  view = View::Status;
+  lastInputAt = millis();
+}
+
+// Ist die Auswahl dunkel, weckt die erste Eingabe nur das Display.
+bool wakeOnly() {
+  lastInputAt = millis();
+  if (view != View::Chooser || !chooserDimmed) return false;
+  wakeDisplay();
+  return true;
+}
+
+void uiRotate(int detents) {
+  if (wakeOnly()) return;
+  switch (view) {
+    case View::Status:
+      if (sessionActive && st.apiOk) showMenu(false);
+      else if (st.wifiOk) showChooser(false);
+      break;
+    case View::Menu:
+      menuSel = wrapSel(menuSel + detents, menuCount);
+      applyMenuSelection(true);
+      break;
+    case View::Edit:
+      if (editLive) {
+        livePending += detents;
+      } else {
+        editValue = constrain(editValue + detents * editStep, editMin, editMax);
+        if (editAct == Act::Brightness) boardSetBrightness(editValue);
+      }
+      renderEdit();
+      break;
+    case View::Confirm:
+      confirmYes = !confirmYes;
+      renderConfirm();
+      break;
+    case View::Files:
+      fileSel = clampSel(fileSel + detents, fileItemCount());
+      applyFileSelection(true);
+      break;
+    case View::Chooser:
+      chooserRotate(detents);
+      break;
+    case View::Setup:
+      break;
+  }
+}
+
+void uiPress() {
+  if (wakeOnly()) return;
+  switch (view) {
+    case View::Status:
+      if (!st.wifiOk) {
+        askConfirm(Act::WifiSetup, "WLAN einrichten?",
+                   "Das Display oeffnet ein\nEinrichtungs-WLAN.");
+      } else if (!sessionActive || !st.apiOk) {
+        showChooser(false);
+      } else {
+        showMenu(false);
+      }
+      break;
+    case View::Menu:
+      runAction(menu[menuSel]);
+      break;
+    case View::Chooser:
+      chooserPress();
+      break;
+    case View::Setup:
+      break;
+    case View::Edit:
+      if (editLive) flushLive();
+      else sendEdit();
+      showMenu(true);
+      break;
+    case View::Confirm:
+      if (confirmYes) runConfirmed();
+      else leaveConfirm();
+      break;
+    case View::Files:
+      if (filesWaiting) break;
+      if (fileSel >= files.count) {
+        showMenu(true);
+      } else {
+        askConfirm(Act::StartPrint, "Drucken?", baseName(files.paths[fileSel]),
+                   files.paths[fileSel]);
+      }
+      break;
+  }
+}
+
+void uiLongPress() {
+  if (wakeOnly()) return;
+  switch (view) {
+    case View::Status:
+      // wie im LCD-Projekt: zurück zur Druckerauswahl
+      if (st.wifiOk) showChooser(false);
+      break;
+    case View::Menu:
+      menuUp();
+      break;
+    case View::Edit:
+      // Bereits gesendete Bewegungen bleiben, nicht gesendete werden verworfen.
+      livePending = 0;
+      if (editAct == Act::Brightness) boardSetBrightness(brightness);
+      showMenu(true);
+      break;
+    case View::Confirm:
+      leaveConfirm();
+      break;
+    case View::Files:
+      showMenu(true);
+      break;
+    case View::Chooser:
+      if (mrChooser(true)) toast("Suche neu ...", COL_ACCENT, 1500);  // wie im LCD-Projekt
+      else queueFullToast();
+      break;
+    case View::Setup:
+      // Abbrechen geht nur, wenn schon ein WLAN gespeichert ist:
+      // Neustart, danach verbindet sich das Display wieder damit.
+      if (st.ssid[0]) {
+        toast("Abbruch, starte neu ...", COL_WARN);
+        lv_timer_handler();
+        delay(300);
+        ESP.restart();
+      }
+      break;
+  }
+}
+
+void uiUpdate(const PrinterStatus &status) {
+  bool first = !haveStatus;
+  st = status;
+  haveStatus = true;
+
+  if (first) lastErrorSeq = st.errorSeq;
+  if (st.errorSeq != lastErrorSeq) {
+    lastErrorSeq = st.errorSeq;
+    toast(st.lastError, COL_ERR, 4000);
+  }
+
+  renderStatus();
+
+  // Einrichtungs-WLAN offen: immer dessen Anleitung zeigen
+  if (st.setupMode) {
+    if (view != View::Setup) showSetup();
+    else renderSetup();
+    return;
+  }
+
+  // Nach dem Start (sobald das WLAN steht) erst die Druckerauswahl zeigen
+  if (st.wifiOk && !bootChooserDone) {
+    bootChooserDone = true;
+    if (!sessionActive && view == View::Status) {
+      showChooser(false);
+      return;
+    }
+  }
+
+  // Verbindung zum gewählten Drucker weg: 15 s warten, dann zur Auswahl
+  if (sessionActive) {
+    if (st.apiOk) {
+      lostSince = 0;
+    } else {
+      if (!lostSince) lostSince = millis();
+      if (millis() - lostSince > RECONNECT_MS) {
+        char msg[64];
+        snprintf(msg, sizeof(msg), "Keine Verbindung zu\n%s", sessionName);
+        if (view == View::Edit) livePending = 0;
+        showChooser(false);
+        toast(msg, COL_ERR, 4000);
+        return;
+      }
+    }
+  }
+
+  switch (view) {
+    case View::Chooser:
+      renderChooser(false);
+      break;
+    case View::Menu:
+      // Zustand hat sich geändert, z. B. Druck fertig: Menü anpassen
+      renderMenu(true);
+      break;
+    case View::Edit:
+      renderEdit();
+      break;
+    case View::Files:
+      if (filesWaiting) {
+        moonrakerFiles(files);
+        if (files.seq != filesSeqAtRequest && !files.loading) {
+          filesWaiting = false;
+          renderFiles();
+        }
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+void uiLoop() {
+  uint32_t now = millis();
+
+  if (view == View::Edit && editLive && livePending != 0 && now - lastLiveSend >= LIVE_SEND_MS) {
+    flushLive();
+    renderEdit();
+  }
+
+  // Auswahl ohne Bedienung: dunkel schalten, die Suche läuft weiter
+  if (view == View::Chooser && !chooserDimmed && now - lastInputAt > CHOOSER_DARK_MS) {
+    chooserDimmed = true;
+    boardSetBrightness(0);
+  }
+
+  if (view != View::Status && view != View::Setup && view != View::Chooser &&
+      now - lastInputAt > MENU_TIMEOUT_MS) {
+    if (view == View::Edit) {
+      if (editLive) flushLive();
+      else if (editAct == Act::Brightness) boardSetBrightness(brightness);
+    }
+    showStatus();
+  }
+
+  if (toastUntil && (int32_t)(now - toastUntil) > 0) {
+    setHidden(toastLbl, true);
+    toastUntil = 0;
+  }
+}
