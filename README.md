@@ -691,9 +691,6 @@ Das Menü zeigt nur, was gerade möglich ist. Abbrechen, Neustart und Herunterfa
 fragen nach, „Nein“ ist vorausgewählt. Ohne Eingabe schließt sich das Menü. Ist die
 Beleuchtung aus, weckt die erste Eingabe nur das Display.
 
-Es gibt absichtlich keinen Not-Aus: Die Kette aus USB, Dienst und Moonraker ist
-dafür nicht zuverlässig genug.
-
 ## Konfiguration
 
 Vollständig kommentiert in [config/moonraker-lcd.conf](config/moonraker-lcd.conf).
