@@ -55,6 +55,7 @@ const char *STATUS_QUERY =
   "/printer/objects/query"
   "?webhooks=state,state_message"
   "&print_stats=state,filename,print_duration,message"
+  "&idle_timeout=state"
   "&virtual_sdcard=progress"
   "&display_status=progress,message"
   "&extruder=temperature,target"
@@ -330,6 +331,8 @@ void pollStatus() {
   shared.apiOk = true;
   shared.klippy = parseKlippy(s["webhooks"]["state"] | "ready");
   shared.print = parsePrint(s["print_stats"]["state"] | "standby");
+  // "Printing" heißt hier nur: Klipper führt gerade Befehle aus
+  shared.busy = !strcmp(s["idle_timeout"]["state"] | "", "Printing");
   // Bei mehreren Extrudern zählt der aktive
   const char *ext = s["toolhead"]["extruder"] | "extruder";
   if (s[ext]["temperature"].isNull()) ext = "extruder";
@@ -624,8 +627,8 @@ bool queryCandidate(Candidate &c) {
   FoundPrinter &f = c.info;
   HTTPClient http;
   beginRequestTo(http, c.host, c.port,
-                 "/printer/objects/query?webhooks=state&print_stats=state"
-                 "&display_status=progress&extruder=temperature&heater_bed=temperature",
+                 "/printer/objects/query?webhooks=state&print_stats=state&idle_timeout=state"
+                 "&display_status=progress&extruder=temperature,target&heater_bed=temperature,target",
                  1200);
   http.setConnectTimeout(800);
   int code = http.GET();
@@ -647,6 +650,11 @@ bool queryCandidate(Candidate &c) {
       case PrintState::Complete: f.state = FoundState::Complete; break;
       case PrintState::Error: f.state = FoundState::KlipperError; break;
       default: f.state = FoundState::Ready; break;
+    }
+    if (f.state == FoundState::Ready || f.state == FoundState::Complete) {
+      if (heatingUp(s["extruder"]["temperature"] | 0.0f, s["extruder"]["target"] | 0.0f) ||
+          heatingUp(s["heater_bed"]["temperature"] | 0.0f, s["heater_bed"]["target"] | 0.0f)) f.state = FoundState::Heating;
+      else if (!strcmp(s["idle_timeout"]["state"] | "", "Printing")) f.state = FoundState::Busy;
     }
     f.progress = (uint8_t)lroundf((s["display_status"]["progress"] | 0.0f) * 100);
     f.hotend = (int16_t)lroundf(s["extruder"]["temperature"] | -1.0f);

@@ -11,6 +11,9 @@ enum class KlippyState : uint8_t { Offline, Startup, Ready, Shutdown, Error };
 // Zustand des Druckauftrags (print_stats.state)
 enum class PrintState : uint8_t { Unknown, Standby, Printing, Paused, Complete, Cancelled, Error };
 
+// Heizt noch auf. Der Abstand fängt das normale Schwanken der Regelung ab.
+inline bool heatingUp(float temp, float target) { return target > 0 && temp < target - 4; }
+
 struct PrinterStatus {
   bool hostSet = false;             // ein Drucker ist ausgewählt
   char host[48] = "";               // Adresse des gewählten Druckers
@@ -22,6 +25,7 @@ struct PrinterStatus {
   bool apiOk = false;               // Moonraker erreichbar
   KlippyState klippy = KlippyState::Offline;
   PrintState print = PrintState::Unknown;
+  bool busy = false;                // Homing, Bewegung oder Makro, auch ohne Druckauftrag
 
   float hotend = 0, hotendTarget = 0;
   float bed = 0, bedTarget = 0;
@@ -73,7 +77,8 @@ struct FileList {
 // Druckerauswahl: alle gefundenen Drucker mit ihrem Zustand
 static constexpr int MAX_FOUND = 8;
 enum class FoundState : uint8_t {
-  Ready, Printing, Paused, Complete, Starting, KlipperError, KlipperOff, Locked
+  Ready, Printing, Paused, Complete, Starting, KlipperError, KlipperOff, Locked,
+  Busy, Heating
 };
 struct FoundPrinter {
   char name[32];                    // Hostname laut Moonraker, sonst IP

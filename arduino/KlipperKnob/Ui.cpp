@@ -637,6 +637,12 @@ void renderStatus() {
       }
       break;
   }
+  // Ohne laufenden Auftrag zählt, was der Drucker gerade tut
+  if (isReady() && sessionActive && st.print != PrintState::Printing && st.print != PrintState::Paused &&
+      st.print != PrintState::Error) {
+    if (heatingUp(st.hotend, st.hotendTarget) || heatingUp(st.bed, st.bedTarget)) { state = "Heizt auf"; color = COL_HOT; }
+    else if (st.busy) { state = "Arbeitet"; color = COL_ACCENT; }
+  }
   char change[24];
   if (toolBusy && isReady()) {
     if (toolWanted == TOOL_NONE) strlcpy(change, "Parkt ...", sizeof(change));
@@ -1685,6 +1691,8 @@ const char *foundStateText(const FoundPrinter &p, char *buf, size_t len) {
     case FoundState::KlipperError: strlcpy(buf, "Fehler", len); break;
     case FoundState::KlipperOff: strlcpy(buf, "Klipper aus", len); break;
     case FoundState::Locked: strlcpy(buf, "gesperrt", len); break;
+    case FoundState::Busy: strlcpy(buf, "arbeitet", len); break;
+    case FoundState::Heating: strlcpy(buf, "heizt auf", len); break;
     default: strlcpy(buf, "bereit", len); break;
   }
   return buf;
@@ -1692,7 +1700,9 @@ const char *foundStateText(const FoundPrinter &p, char *buf, size_t len) {
 
 uint32_t foundStateColor(FoundState s) {
   switch (s) {
+    case FoundState::Busy:
     case FoundState::Printing: return COL_ACCENT;
+    case FoundState::Heating: return COL_HOT;
     case FoundState::Paused:
     case FoundState::Starting: return COL_WARN;
     case FoundState::KlipperError: return COL_ERR;

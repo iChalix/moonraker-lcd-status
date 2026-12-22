@@ -94,7 +94,7 @@ die Info-Seite mit den Versionen.
 Nach dem Start zeigt das Display alle Drucker im Netz, im Kreis um den Rand
 angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
 „blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
-Fortschrittsring), orange pausiert, rot Fehler, grau Klipper aus oder
+Fortschrittsring) oder arbeitet, orange heizt auf oder pausiert, rot Fehler, grau Klipper aus oder
 gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit,
 Thema und Hintergrund der Druckerauswahl und **WLAN einrichten** (mit Rückfrage). In der
 Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
