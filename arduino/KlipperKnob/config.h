@@ -23,6 +23,10 @@
 // Wie oft der Druckerstatus abgefragt wird.
 #define POLL_INTERVAL_MS  1000
 
+// Zeitzone der Uhr (POSIX-Format). Vorgabe: Deutschland mit Sommerzeit.
+// Die Uhrzeit selbst kommt von Moonraker, ein Zeitserver ist nicht nötig.
+#define TIMEZONE          "CET-1CEST,M3.5.0,M10.5.0/3"
+
 // ---- Drucker (Anycubic i3 Mega) --------------------------------
 // Obergrenzen im Menü. Klipper prüft zusätzlich max_temp aus printer.cfg.
 #define MAX_HOTEND_TEMP   260

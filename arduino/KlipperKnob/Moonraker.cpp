@@ -5,6 +5,7 @@
 #include "Moonraker.h"
 #include "WifiSetup.h"
 #include "config.h"
+#include "HttpDate.h"
 
 #include <WiFi.h>
 #include <WiFiUdp.h>
@@ -13,6 +14,8 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <lwip/sockets.h>
+#include <sys/time.h>
+#include <time.h>
 #include <algorithm>
 #include <vector>
 
@@ -266,11 +269,23 @@ void loadCaps() {
   capsWanted = false;
 }
 
+// Uhr nach Moonrakers Antwort stellen, wenn sie merklich abweicht
+void syncClock(const String &date) {
+  int64_t t = parseHttpDate(date.c_str());
+  if (!t || llabs((long long)time(nullptr) - t) < 2) return;
+  timeval tv = {};
+  tv.tv_sec = (time_t)t;
+  settimeofday(&tv, nullptr);
+}
+
 void pollStatus() {
   HTTPClient http;
   String query = String(STATUS_QUERY) + fanQuery;
   beginRequest(http, query.c_str(), 2500);
+  const char *headers[] = {"Date"};
+  http.collectHeaders(headers, 1);
   int code = http.GET();
+  if (code > 0) syncClock(http.header("Date"));
   if (code != 200) {
     http.end();
     pollServerInfo();
@@ -933,6 +948,8 @@ bool enqueue(CmdType type, const char *arg = "", uint16_t port = 0) {
 }  // namespace
 
 void moonrakerBegin() {
+  setenv("TZ", TIMEZONE, 1);
+  tzset();
   mutex = xSemaphoreCreateMutex();
   queue = xQueueCreate(16, sizeof(Command));
   // Core 0 ist der WLAN-Core, die Oberfläche läuft auf Core 1.

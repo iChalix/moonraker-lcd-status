@@ -12,6 +12,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <string.h>
+#include <time.h>
 
 namespace {
 
@@ -120,6 +121,7 @@ uint32_t lostSince = 0;
 // Widgets
 lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles;
 lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sTime, *sHot, *sBed, *sHint;
+lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
 lv_obj_t *mTitle, *mCenter, *mName, *mValue, *mHint;
 int zoomFromX = 0, zoomFromY = 0;   // Startpunkt der Animation: der gewählte Kreis
 int zoomSel = -1;                    // zuletzt animierter Eintrag
@@ -278,6 +280,15 @@ void loadScreen(lv_obj_t *scr, View v) {
 // ---------------------------------------------------------------
 // Statusanzeige
 // ---------------------------------------------------------------
+// Temperaturbogen am Rand, füllt sich von unten nach oben
+lv_obj_t *makeGauge(int from, bool reverse, uint32_t color) {
+  lv_obj_t *a = makeRing(scrStatus, 464, 16, color);
+  lv_arc_set_rotation(a, from);
+  lv_arc_set_bg_angles(a, 0, 130);
+  if (reverse) lv_arc_set_mode(a, LV_ARC_MODE_REVERSE);
+  return a;
+}
+
 void buildStatus() {
   scrStatus = makeScreen();
   sRing = makeRing(scrStatus, 464, 16, COL_ACCENT);
@@ -296,6 +307,57 @@ void buildStatus() {
   lv_label_set_text(capBed, "Bett C");
 
   sHint = makeLabel(scrStatus, &lv_font_montserrat_16, 0, 164, 240, COL_DIM);
+
+  // Leerlauf: Name, Uhr und Temperaturbögen statt des leeren Fortschritts
+  sHotArc = makeGauge(115, false, COL_HOT);
+  sBedArc = makeGauge(295, true, COL_BED);
+  sName = makeLabel(scrStatus, &lv_font_montserrat_28, 0, -148, 260);
+  lv_label_set_long_mode(sName, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(sName, 34);
+  sClock = makeLabel(scrStatus, &lv_font_montserrat_48, 0, -58, 300);
+  sDate = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -18, 300, COL_DIM);
+  sInfo = makeLabel(scrStatus, &lv_font_montserrat_18, 0, 24, 330, COL_DIM);
+  lv_label_set_long_mode(sInfo, LV_LABEL_LONG_SCROLL_CIRCULAR);
+}
+
+// Bereit und kein Druck: Uhr, Datum, Homing und Mesh, Temperaturen als Bögen
+void renderIdle() {
+  static const char *const days[] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};
+  char buf[128], date[40];
+  setText(sName, sessionName);
+
+  time_t now = time(nullptr);
+  tm t;
+  localtime_r(&now, &t);
+  if (t.tm_year + 1900 >= 2024) {  // vorher hat Moonraker die Uhr noch nicht gestellt
+    snprintf(buf, sizeof(buf), "%02d:%02d", t.tm_hour, t.tm_min);
+    snprintf(date, sizeof(date), "%s %d.%d.%d", days[t.tm_wday], t.tm_mday, t.tm_mon + 1, t.tm_year + 1900);
+  } else {
+    strlcpy(buf, "--:--", sizeof(buf));
+    date[0] = '\0';
+  }
+  setText(sClock, buf);
+  setText(sDate, date);
+
+  // Eine Meldung vom Drucker (M117) geht vor
+  if (st.message[0]) {
+    strlcpy(buf, st.message, sizeof(buf));
+  } else {
+    char axes[4] = "";
+    for (const char *p = st.homedAxes; *p && strlen(axes) < 3; p++) {
+      const char up[2] = {(char)toupper((unsigned char)*p), '\0'};
+      strlcat(axes, up, sizeof(axes));
+    }
+    snprintf(buf, sizeof(buf), LV_SYMBOL_HOME " %s", axes[0] ? axes : "kein Homing");
+    if (st.hasBedMesh) {
+      strlcat(buf, "     " LV_SYMBOL_BARS " ", sizeof(buf));
+      strlcat(buf, st.meshProfile[0] ? st.meshProfile : "kein Mesh", sizeof(buf));
+    }
+  }
+  setText(sInfo, buf);
+
+  setRing(sHotArc, constrain((int)lroundf(st.hotend * 1000 / max(st.maxHotend, 1)), 0, 1000), COL_HOT);
+  setRing(sBedArc, constrain((int)lroundf(st.bed * 1000 / max(st.maxBed, 1)), 0, 1000), COL_BED);
 }
 
 void renderStatus() {
@@ -330,6 +392,14 @@ void renderStatus() {
                        st.print == PrintState::Complete);
   float progress = st.print == PrintState::Complete ? 1.0f : st.progress;
 
+  // Leerlauf hat eine eigene Aufteilung, alles andere bleibt wie beim Druck
+  bool idleView = ready && sessionActive && !job && st.print != PrintState::Error;
+  for (lv_obj_t *o : {sHotArc, sBedArc, sName, sClock, sDate, sInfo}) setHidden(o, !idleView);
+  for (lv_obj_t *o : {sRing, sBig, sFile, sTime}) setHidden(o, idleView);
+  int stateY = idleView ? -112 : -148;
+  if (lv_obj_get_style_y(sState, LV_PART_MAIN) != stateY) lv_obj_set_y(sState, stateY);
+  if (idleView) renderIdle();
+
   setRing(sRing, job ? (int)lroundf(progress * 1000) : 0, color);
 
   char buf[128];
@@ -362,9 +432,11 @@ void renderStatus() {
   setText(sTime, buf);
 
   if (ready) {
-    snprintf(buf, sizeof(buf), "%.0f / %.0f", st.hotend, st.hotendTarget);
+    if (idleView && st.hotendTarget <= 0) snprintf(buf, sizeof(buf), "%.0f", st.hotend);
+    else snprintf(buf, sizeof(buf), "%.0f / %.0f", st.hotend, st.hotendTarget);
     setText(sHot, buf);
-    snprintf(buf, sizeof(buf), "%.0f / %.0f", st.bed, st.bedTarget);
+    if (idleView && st.bedTarget <= 0) snprintf(buf, sizeof(buf), "%.0f", st.bed);
+    else snprintf(buf, sizeof(buf), "%.0f / %.0f", st.bed, st.bedTarget);
     setText(sBed, buf);
   } else {
     setText(sHot, "-");
@@ -856,8 +928,6 @@ void buildEditScreen() {
 }
 
 float jogStep() { return MOVE_STEPS[moveStepIdx]; }
-
-bool isChoice() { return editAct == Act::MoveStep || editAct == Act::ZStep; }
 
 void renderEdit() {
   char buf[64];

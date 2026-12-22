@@ -5,7 +5,10 @@ Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow C
 ## Was es kann
 
 **Statusanzeige**
-- Fortschrittsring am Displayrand, Prozent, Dateiname, Restzeit
+- Beim Druck: Fortschrittsring am Displayrand, Prozent, Dateiname, Restzeit
+- Ohne Druck: Name des Druckers, Uhrzeit und Datum, referenzierte Achsen und
+  aktives Mesh (oder eine Meldung per `M117`). Am Rand zeigen zwei Bögen die
+  Temperaturen von Hotend (links) und Bett (rechts), voll = `max_temp`
 - Hotend- und Bett-Temperatur (Ist / Ziel)
 - Zustand von WLAN, Moonraker und Klipper
 
@@ -139,7 +142,8 @@ Einrichtungs-WLAN.
 Nichts ist Pflicht, WLAN und Drucker richtest du am Display ein. Wer möchte,
 kann WLAN und Drucker-IP trotzdem fest eintragen. Was im Display gespeichert
 ist, hat Vorrang. Temperaturen und Schrittweiten lassen sich dort ebenfalls
-ändern. Zeigt der Knopf in die falsche Richtung, setze `ENCODER_REVERSE` auf `1`.
+ändern, ebenso die Zeitzone der Uhr (`TIMEZONE`, Vorgabe Deutschland).
+Zeigt der Knopf in die falsche Richtung, setze `ENCODER_REVERSE` auf `1`.
 
 ## 4. Klipper/Moonraker prüfen
 
@@ -182,6 +186,8 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 - Menü und Druckerauswahl laufen endlos im Kreis; nur die Dateiliste bleibt am Anfang und Ende stehen.
 - Die Standardschrift kennt keine Umlaute und kein Gradzeichen. Deshalb steht
   auf dem Display „Luefter“ und „C“.
+- Die Uhrzeit kommt von Moonraker, also vom Pi. Das Display braucht dafür
+  keinen Internetzugang.
 - Die Restzeit wird aus Fortschritt und bisheriger Druckzeit geschätzt.
   Am Anfang eines Drucks schwankt sie stark.
 - Das Display ist ein Bediengerät, keine Sicherheitseinrichtung. Der echte
@@ -207,5 +213,6 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 | `Moonraker.cpp/.h` | WLAN, Moonraker-API und Druckersuche in eigenem Task |
 | `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
 | `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |
+| `HttpDate.h` | Uhrzeit aus Moonrakers Antwort lesen |
 | `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |
 | `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |
