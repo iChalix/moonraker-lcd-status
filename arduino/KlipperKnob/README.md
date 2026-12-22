@@ -220,8 +220,8 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
   getauscht, sonst erscheint Rot als Blau und Blau als Orange.
 - Getestet auf dem Display: Start, WLAN-Einrichtung, Druckerauswahl mit zwei
   Druckern, Menü, Mesh-Karte, Farben und Drehgeber (ESP32-Kern 3.3.13, mit QR-Code).
-  Kompiliert auch ohne QR-Code. Noch nicht am Drucker geprüft sind die
-  Befehle selbst (Heizen, Homing, Bewegen, Werkzeugwechsel, Druckstart, Not-Aus usw.).
+  Kompiliert auch ohne QR-Code. Am Drucker geprüft: Werkzeugwechsel. Noch nicht
+  am Drucker geprüft sind die übrigen Befehle (Heizen, Homing, Bewegen, Druckstart, Not-Aus usw.).
 
 ## Dateien
 
