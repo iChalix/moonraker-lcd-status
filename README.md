@@ -18,7 +18,10 @@ Menü bedienen.
   werden ermittelt, nichts ist auf ein Modell festgelegt.
 - Alles Sichtbare entsteht im Dienst. Für neue Seiten, Texte oder Menüpunkte muss
   der Arduino nicht neu geflasht werden.
-- Keine Arduino-Zusatzbibliotheken.
+- Keine Arduino-Zusatzbibliotheken für die Text-LCDs.
+
+Für ein rundes Farbdisplay mit Drehknopf gibt es eine eigene Firmware ohne
+Dienst auf dem Pi: [KlipperKnob](#rundes-display-mit-drehknopf-klipperknob).
 
 ## Hardware
 
@@ -541,6 +544,33 @@ hell). Mit einem Drucker verbunden gilt das nicht, dort entscheidet der Dienst.
 
 Die Suche ist ein UDP-Broadcast. ESP und Pis müssen deshalb im selben Netz
 liegen; aus einem getrennten Gäste- oder IoT-WLAN findet der ESP die Drucker nicht.
+
+## Rundes Display mit Drehknopf (KlipperKnob)
+
+Für das **Elecrow CrowPanel 2.1"** (ESP32-S3, rundes 480×480-Display mit
+Drehknopf) liegt in [`arduino/KlipperKnob`](arduino/KlipperKnob) eine eigene
+Firmware. Anders als die Text-LCDs spricht sie **direkt mit Moonraker**: Der
+Dienst aus diesem Projekt ist nicht nötig, `[serial]` und die übrige
+Konfiguration gelten für sie nicht.
+
+- **Druckerauswahl:** sucht die Drucker selbst im Netz und zeigt sie im Kreis,
+  mit Zustand und Temperaturen.
+- **Status:** Fortschrittsring, Datei, Restzeit, Hotend und Bett.
+- **Menü:** Untermenüs wie beim Text-LCD, ebenfalls im Kreis. Es fehlen noch
+  „Objekt abbrechen“, die Wahl zwischen mehreren Mesh-Profilen, das Tempo beim
+  Bewegen und die Info-Seite.
+- **WLAN:** wird wie beim Netzwerk-Display mit dem Handy eingerichtet.
+
+Drehen wählt, Drücken öffnet, langes Drücken geht eine Ebene zurück und führt
+von der Statusanzeige zur Druckerauswahl. Das Display muss auf Moonraker
+zugreifen dürfen (`trusted_clients` oder API-Key).
+
+Die Firmware braucht Zusatzbibliotheken und wird in der Arduino-IDE übersetzt.
+Bibliotheken, Board-Einstellungen und Bedienung stehen in
+[arduino/KlipperKnob/README.md](arduino/KlipperKnob/README.md).
+
+Anzeige, Druckerauswahl und Menü sind auf dem Display erprobt, die
+Druckerbefehle (Heizen, Homing, Druckstart, Not-Aus usw.) noch nicht am Drucker.
 
 ## Bluetooth über die BLE-USB-Brücke (ESP32-S3)
 

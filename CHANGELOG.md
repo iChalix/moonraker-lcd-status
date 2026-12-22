@@ -13,6 +13,17 @@ Release einen datierten Abschnitt.
 
 ## [Unreleased]
 
+### Neu
+
+* **KlipperKnob:** eigene Firmware für das Elecrow CrowPanel 2.1" (ESP32-S3,
+  rundes 480×480-Display mit Drehknopf), in `arduino/KlipperKnob`. Sie spricht
+  direkt mit Moonraker, der Dienst auf dem Pi ist dafür nicht nötig.
+  Druckerauswahl und Menü sind im Kreis angeordnet, die Untermenüs folgen dem
+  Text-LCD. Drucker findet sie selbst im Netz, das WLAN richtet man im Browser
+  ein. „Objekt abbrechen“, die Wahl zwischen mehreren Mesh-Profilen, das Tempo
+  beim Bewegen und die Info-Seite fehlen noch. Die Druckerbefehle (Heizen,
+  Homing, Druckstart usw.) sind noch nicht am Drucker getestet.
+
 ## [1.19.0] - 2026-12-11
 
 ### Neu
