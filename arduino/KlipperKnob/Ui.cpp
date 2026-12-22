@@ -5,6 +5,7 @@
 #include "Ui.h"
 #include "config.h"
 #include "Icons.h"
+#include "Background.h"
 
 #include <lvgl.h>
 #include <Preferences.h>
@@ -39,7 +40,7 @@ enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, 
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
-  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, Speed, Flow,
+  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, Background, Speed, Flow,
   Home, ZTilt, Qgl, JogX, JogY, JogZ, MoveStep, MotorsOff,
   Preheat, HotendTemp, BedTemp, Cooldown,
   ZOffset, ZStep, ZReset, ZSave,
@@ -48,7 +49,8 @@ enum class Act : uint8_t {
 };
 
 // Untermenüs wie im LCD-Projekt
-enum class MenuId : uint8_t { Main, Home, Move, Heat, ZOffset, Mesh, Fans, Filament, System };
+enum class MenuId : uint8_t { Main, Home, Move, Heat, ZOffset, Mesh, Fans, Filament, System,
+                               Device };  // Device = System im Startbildschirm, ohne Drucker
 
 struct MenuItem {
   Act act;
@@ -90,6 +92,10 @@ int liveSent = 0;           // bereits gesendete Rastungen
 float liveBase = 0;
 uint32_t lastLiveSend = 0;
 
+// Hintergrund, für jeden Drucker und den Startbildschirm eigens gespeichert
+int background = DEFAULT_BACKGROUND;  // Wahl für Drucker oder Startbildschirm
+char backgroundKey[12] = "";
+
 // Rückfrage
 Act confirmAct = Act::Back;
 bool confirmYes = false;
@@ -108,7 +114,7 @@ int fileSel = 0;
 Discovery disc;
 uint32_t discSeqShown = UINT32_MAX;
 int chooserSel = 0;
-char chooserKey[20] = "";    // Host des gewählten Eintrags, "#wifi" = WLAN einrichten
+char chooserKey[20] = "";    // Host des gewählten Eintrags, "#system" = Systemmenü
 bool chooserDimmed = false;
 bool chooserWifiShown = false;
 bool bootChooserDone = false;
@@ -119,7 +125,7 @@ char sessionName[32] = "";
 uint32_t lostSince = 0;
 
 // Widgets
-lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles;
+lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser;
 lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sTime, *sHot, *sBed, *sHint;
 lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
 lv_obj_t *mTitle, *mCenter, *mName, *mValue, *mHint;
@@ -231,9 +237,18 @@ void setRing(lv_obj_t *ring, int value, uint32_t hex) {
   }
 }
 
+// LVGL zeichnet bei jedem Setzen neu, auch wenn sich nichts ändert. Darum
+// vergleichen diese Funktionen vorher.
 void setHidden(lv_obj_t *o, bool hidden) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) == hidden) return;
   if (hidden) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+void setNodeStyle(lv_obj_t *n, int borderWidth, uint32_t border, uint32_t bg) {
+  if (lv_obj_get_style_border_width(n, 0) != borderWidth) lv_obj_set_style_border_width(n, borderWidth, 0);
+  if (!lv_color_eq(lv_obj_get_style_border_color(n, 0), col(border))) lv_obj_set_style_border_color(n, col(border), 0);
+  if (!lv_color_eq(lv_obj_get_style_bg_color(n, 0), col(bg))) lv_obj_set_style_bg_color(n, col(bg), 0);
 }
 
 void toast(const char *msg, uint32_t color = COL_ACCENT, uint32_t ms = 2500) {
@@ -275,6 +290,73 @@ bool axisHomed(char axis) { return strchr(st.homedAxes, axis) != nullptr; }
 void loadScreen(lv_obj_t *scr, View v) {
   view = v;
   if (lv_screen_active() != scr) lv_screen_load(scr);
+}
+
+// ---------------------------------------------------------------
+// Hintergrund
+// ---------------------------------------------------------------
+// Jedes Motiv wird einmal berechnet (0,5 bis 1 s) und bleibt dann im PSRAM.
+const lv_image_dsc_t *backgroundImage(int style) {
+  static lv_image_dsc_t img[BG_COUNT] = {};
+  if (style <= BG_BLACK || style >= BG_COUNT) return nullptr;
+  lv_image_dsc_t &d = img[style];
+  if (!d.data) {
+    const size_t size = BG_SIZE * BG_SIZE * 2;
+    uint16_t *px = (uint16_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    BgWave *waves = (BgWave *)heap_caps_malloc(6 * sizeof(BgWave), MALLOC_CAP_SPIRAM);
+    if (px && waves) {
+      backgroundDraw(px, style, waves);
+      d.header.magic = LV_IMAGE_HEADER_MAGIC;
+      d.header.cf = LV_COLOR_FORMAT_RGB565;
+      d.header.w = BG_SIZE;
+      d.header.h = BG_SIZE;
+      d.header.stride = BG_SIZE * 2;
+      d.data_size = size;
+      d.data = (const uint8_t *)px;
+    } else {
+      heap_caps_free(px);
+    }
+    heap_caps_free(waves);
+  }
+  return d.data ? &d : nullptr;
+}
+
+// Gilt für alle Bildschirme außer der WLAN-Einrichtung, die bleibt für den
+// QR-Code schwarz.
+void applyBackground(int style) {
+  static int shown = BG_BLACK;
+  if (style == shown) return;
+  shown = style;
+  const lv_image_dsc_t *img = backgroundImage(style);
+  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrChooser}) {
+    lv_obj_set_style_bg_image_src(s, img, 0);
+  }
+}
+
+void applySavedBackground() {
+  background = constrain(prefs.getInt(backgroundKey, DEFAULT_BACKGROUND), 0, BG_COUNT - 1);
+  applyBackground(background);
+}
+
+// Wahl für diesen Drucker laden. NVS-Schlüssel sind höchstens 15 Zeichen
+// lang, darum steht dort eine Prüfsumme der Adresse.
+void loadBackground(const char *host, uint16_t port) {
+  uint32_t h = 2166136261u;
+  for (const char *p = host; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+  h = (h ^ port) * 16777619u;
+  snprintf(backgroundKey, sizeof(backgroundKey), "bg%08lx", (unsigned long)h);
+  applySavedBackground();
+}
+
+void loadStartBackground() {
+  strlcpy(backgroundKey, "bgstart", sizeof(backgroundKey));
+  applySavedBackground();
+}
+
+// Vorschau beim Einstellen verwerfen
+void revertEdit() {
+  if (editAct == Act::Brightness) boardSetBrightness(brightness);
+  if (editAct == Act::Background) applyBackground(background);
 }
 
 // ---------------------------------------------------------------
@@ -636,6 +718,13 @@ void buildFilament() {
   addItem(Act::FilTemp, buf);
 }
 
+void addDisplayItems() {
+  char buf[40];
+  addItem(Act::Brightness, "Helligkeit");
+  snprintf(buf, sizeof(buf), "Hintergrund: %s", BG_NAMES[background]);
+  addItem(Act::Background, buf);
+}
+
 void buildSystem() {
   if (hostFree() && st.klippy != KlippyState::Offline) {
     addItem(Act::KlipperRestart, "Klipper neu starten");
@@ -645,8 +734,13 @@ void buildSystem() {
     addItem(Act::HostReboot, "Drucker neu starten");
     addItem(Act::HostShutdown, "Drucker herunterfahren");
   }
-  addItem(Act::Brightness, "Helligkeit");
-  // WLAN einrichten gibt es in der Druckerauswahl
+  addDisplayItems();
+}
+
+// System im Startbildschirm: alles, was zum Display selbst gehört
+void buildDevice() {
+  addDisplayItems();
+  addItem(Act::WifiSetup, "WLAN einrichten");
 }
 
 const char *menuTitle() {
@@ -658,7 +752,8 @@ const char *menuTitle() {
     case MenuId::Mesh: return "Bed Mesh";
     case MenuId::Fans: return "Luefter";
     case MenuId::Filament: return "Filament";
-    case MenuId::System: return "System";
+    case MenuId::System:
+    case MenuId::Device: return "System";
     default: break;
   }
   if (st.print == PrintState::Printing && ready()) return "Druck";
@@ -679,6 +774,7 @@ void buildMenuItems() {
     case MenuId::Fans: buildFans(); break;
     case MenuId::Filament: buildFilament(); break;
     case MenuId::System: buildSystem(); break;
+    case MenuId::Device: buildDevice(); break;
   }
 }
 
@@ -703,6 +799,7 @@ const char *menuIcon(const MenuItem &m) {
     case Act::ChangePrinter: return LV_SYMBOL_SHUFFLE;
     case Act::WifiSetup: return LV_SYMBOL_WIFI;
     case Act::Brightness: return ICON_SUN;
+    case Act::Background: return LV_SYMBOL_IMAGE;
     case Act::Speed: return LV_SYMBOL_NEXT;
     case Act::Flow: return LV_SYMBOL_TINT;
     case Act::Sub:
@@ -812,12 +909,10 @@ void applyMenuSelection(bool) {
     int sz = sel ? size + 16 : size;
     if (lv_obj_get_width(mNode[i]) != sz) lv_obj_set_size(mNode[i], sz, sz);
     bool danger = dangerous(menu[i].act);
-    lv_obj_set_style_border_width(mNode[i], sel ? 4 : 2, 0);
     // Gefährliche Punkte (Not-Aus) immer rot, nie blau
-    lv_obj_set_style_border_color(mNode[i],
-      col(danger ? COL_ERR : sel ? (c == COL_TEXT ? COL_ACCENT : c) : COL_RING), 0);
-    lv_obj_set_style_bg_color(mNode[i],
-      col(danger ? (sel ? 0xB3261E : 0x3A1412) : sel ? 0x1C2633 : 0x14171C), 0);
+    setNodeStyle(mNode[i], sel ? 4 : 2,
+                 danger ? COL_ERR : sel ? (c == COL_TEXT ? COL_ACCENT : c) : COL_RING,
+                 danger ? (sel ? 0xB3261E : 0x3A1412) : sel ? 0x1C2633 : 0x14171C);
     const char *icon = menuIcon(menu[i]);
     const lv_image_dsc_t *img = iconImage(icon);
     bool image = img != nullptr;
@@ -825,7 +920,10 @@ void applyMenuSelection(bool) {
     setHidden(mNodeLbl[i], image);
     if (image) {
       if (lv_image_get_src(mNodeImg[i]) != img) lv_image_set_src(mNodeImg[i], img);
-      lv_obj_set_style_image_recolor(mNodeImg[i], col(sel ? COL_TEXT : c), 0);
+      const lv_color_t want = col(sel ? COL_TEXT : c);
+      if (!lv_color_eq(lv_obj_get_style_image_recolor(mNodeImg[i], 0), want)) {
+        lv_obj_set_style_image_recolor(mNodeImg[i], want, 0);
+      }
     } else {
       setText(mNodeLbl[i], icon);
       setTextColor(mNodeLbl[i], sel ? COL_TEXT : c);
@@ -893,6 +991,21 @@ void showMenu(bool keepSelection) {
   loadScreen(scrMenu, View::Menu);
 }
 
+void showChooser(bool rescan);
+
+// Aus Menüs heraus: zum Startbildschirm oder zur Statusanzeige des Druckers
+void goHome() {
+  if (menuId == MenuId::Device) showChooser(false);
+  else showStatus();
+}
+
+void showDeviceMenu() {
+  menuId = MenuId::Device;
+  zoomSel = -1;
+  renderMenu(false);
+  loadScreen(scrMenu, View::Menu);
+}
+
 void enterSub(MenuId id) {
   mainSel = menuSel;
   menuId = id;
@@ -900,10 +1013,11 @@ void enterSub(MenuId id) {
   renderMenu(false);
 }
 
-// Eine Ebene zurück: Untermenü -> Hauptmenü -> Statusanzeige
+// Eine Ebene zurück: Untermenü -> Hauptmenü -> Statusanzeige,
+// vom System des Startbildschirms direkt dorthin
 void menuUp() {
-  if (menuId == MenuId::Main) {
-    showStatus();
+  if (menuId == MenuId::Main || menuId == MenuId::Device) {
+    goHome();
     return;
   }
   menuId = MenuId::Main;
@@ -921,7 +1035,7 @@ void buildEditScreen() {
   scrEdit = makeScreen();
   eRing = makeRing(scrEdit, 440, 22, COL_ACCENT);
   eTitle = makeLabel(scrEdit, &lv_font_montserrat_26, 0, -112, 320);
-  eValue = makeLabel(scrEdit, &lv_font_montserrat_48, 0, -28, 320);
+  eValue = makeLabel(scrEdit, &lv_font_montserrat_48, 0, -28, 370);
   eUnit = makeLabel(scrEdit, &lv_font_montserrat_20, 0, 26, 320, COL_DIM);
   eInfo = makeLabel(scrEdit, &lv_font_montserrat_22, 0, 82, 320);
   eHint = makeLabel(scrEdit, &lv_font_montserrat_16, 0, 150, 280, COL_DIM);
@@ -936,6 +1050,7 @@ void renderEdit() {
                    editAct == Act::Flow || editAct == Act::Brightness;
     if (editAct == Act::MoveStep) snprintf(buf, sizeof(buf), "%g", MOVE_STEPS[editValue]);
     else if (editAct == Act::ZStep) snprintf(buf, sizeof(buf), "%g", Z_STEPS[editValue]);
+    else if (editAct == Act::Background) strlcpy(buf, BG_NAMES[editValue], sizeof(buf));
     else snprintf(buf, sizeof(buf), percent ? "%d %%" : "%d", editValue);
     setText(eValue, buf);
 
@@ -1017,6 +1132,10 @@ void showEdit(Act a, int arg = 0) {
       editMin = 10; editMax = 100; editStep = 5;
       editValue = brightness;
       break;
+    case Act::Background:
+      title = "Hintergrund"; unit = menuId == MenuId::Device ? "Startbildschirm" : sessionName;
+      editMin = 0; editMax = BG_COUNT - 1; editStep = 1; editValue = background;
+      break;
     case Act::MoveStep:
       title = "Schritt"; unit = "mm je Rastung";
       editMin = 0; editMax = 2; editStep = 1; editValue = moveStepIdx;
@@ -1036,7 +1155,7 @@ void showEdit(Act a, int arg = 0) {
   }
 
   if (!editLive) editValue = constrain(editValue, editMin, editMax);
-  setHidden(eRing, editLive);
+  setHidden(eRing, editLive || a == Act::Background);  // sonst verdeckt der Ring die Vorschau
   setText(eTitle, title);
   setText(eUnit, unit);
   setText(eHint, editLive ? "Drehen = bewegen\nDruecken = fertig"
@@ -1096,6 +1215,11 @@ void sendEdit() {
       brightness = editValue;
       prefs.putInt("bright", brightness);
       toast("Helligkeit gespeichert", COL_OK, 1500);
+      return;
+    case Act::Background:
+      background = editValue;
+      if (backgroundKey[0]) prefs.putInt(backgroundKey, background);
+      toast("Hintergrund gespeichert", COL_OK, 1500);
       return;
     case Act::FilTemp: filamentTemp = editValue; return;
     case Act::MoveStep: moveStepIdx = editValue; return;
@@ -1212,7 +1336,7 @@ void runConfirmed() {
   }
   if (!ok) queueFullToast();
   if (toMenu) showMenu(true);
-  else showStatus();
+  else goHome();
 }
 
 // ---------------------------------------------------------------
@@ -1294,7 +1418,7 @@ constexpr int NODE_SIZE_SEL = 88;
 constexpr uint32_t CHOOSER_DARK_MS = 30000;  // ohne Bedienung dunkel (wie im LCD-Projekt)
 constexpr uint32_t RECONNECT_MS = 15000;     // Verbindung weg: so lange warten, dann Auswahl
 
-lv_obj_t *scrChooser, *kScan, *kTitle, *kName, *kState, *kTemps, *kHost, *kHint;
+lv_obj_t *kScan, *kTitle, *kName, *kState, *kTemps, *kHost, *kHint;
 lv_obj_t *kNode[MAX_NODES], *kNodeArc[MAX_NODES], *kNodeLbl[MAX_NODES];
 int kLaidOut = -1;  // Anzahl Kreise der letzten Anordnung
 
@@ -1400,9 +1524,7 @@ void styleNode(int i, bool selected, uint32_t color, const char *text, int progr
   lv_obj_t *n = kNode[i];
   int size = selected ? NODE_SIZE_SEL : NODE_SIZE;
   if (lv_obj_get_width(n) != size) lv_obj_set_size(n, size, size);
-  lv_obj_set_style_border_width(n, selected ? 4 : 2, 0);
-  lv_obj_set_style_border_color(n, col(selected ? color : COL_RING), 0);
-  lv_obj_set_style_bg_color(n, col(selected ? 0x1C2633 : 0x14171C), 0);
+  setNodeStyle(n, selected ? 4 : 2, selected ? color : COL_RING, selected ? 0x1C2633 : 0x14171C);
   setText(kNodeLbl[i], text);
   setTextColor(kNodeLbl[i], selected ? COL_TEXT : color);
   setHidden(kNodeArc[i], progress < 0);
@@ -1418,7 +1540,7 @@ void renderChooser(bool force) {
   int n = chooserCount();
   // Auswahl am Host festhalten, damit sie nicht springt, wenn Drucker dazukommen
   int sel = -1;
-  if (!strcmp(chooserKey, "#wifi")) sel = n - 1;
+  if (!strcmp(chooserKey, "#system")) sel = n - 1;
   for (int i = 0; i < disc.count && sel < 0; i++) {
     if (!strcmp(disc.items[i].host, chooserKey)) sel = i;
   }
@@ -1433,7 +1555,7 @@ void renderChooser(bool force) {
     bool job = p.state == FoundState::Printing || p.state == FoundState::Paused;
     styleNode(i, i == sel, foundStateColor(p.state), buf, job ? p.progress : -1);
   }
-  styleNode(n - 1, sel == n - 1, COL_WARN, LV_SYMBOL_WIFI, -1);
+  styleNode(n - 1, sel == n - 1, COL_ACCENT, LV_SYMBOL_SETTINGS, -1);
 
   setHidden(kScan, !disc.scanning);
   if (disc.scanning) setRing(kScan, disc.scanProgress * 10, COL_ACCENT);
@@ -1443,12 +1565,12 @@ void renderChooser(bool force) {
   else setText(kTitle, disc.count ? "Drucker waehlen" : "Kein Drucker gefunden");
 
   if (sel == n - 1) {
-    setText(kName, "WLAN einrichten");
+    setText(kName, "System");
     setText(kState, "");
+    setText(kTemps, "Hintergrund, WLAN");
     snprintf(buf, sizeof(buf), "Netz: %s", st.ssid[0] ? st.ssid : "-");
-    setText(kTemps, buf);
-    setText(kHost, "");
-    setText(kHint, "Klick = starten\nLang = neu suchen");
+    setText(kHost, buf);
+    setText(kHint, "Klick = oeffnen\nLang = neu suchen");
     return;
   }
 
@@ -1467,10 +1589,13 @@ void renderChooser(bool force) {
 
 void showChooser(bool rescan) {
   sessionActive = false;
+  loadStartBackground();
   lostSince = 0;
   if (!mrChooser(rescan)) queueFullToast();
-  // zuletzt gewählten Drucker vorwählen
-  if (st.host[0]) strlcpy(chooserKey, st.host, sizeof(chooserKey));
+  // zuletzt gewählten Drucker vorwählen, nach dem Systemmenü wieder System
+  if (menuId == MenuId::Device) strlcpy(chooserKey, "#system", sizeof(chooserKey));
+  else if (st.host[0]) strlcpy(chooserKey, st.host, sizeof(chooserKey));
+  menuId = MenuId::Main;
   wakeDisplay();
   lastInputAt = millis();
   renderChooser(true);
@@ -1480,14 +1605,14 @@ void showChooser(bool rescan) {
 void chooserRotate(int detents) {
   int n = chooserCount();
   chooserSel = wrapSel(chooserSel + detents, n);
-  if (chooserSel == n - 1) strlcpy(chooserKey, "#wifi", sizeof(chooserKey));
+  if (chooserSel == n - 1) strlcpy(chooserKey, "#system", sizeof(chooserKey));
   else strlcpy(chooserKey, disc.items[chooserSel].host, sizeof(chooserKey));
   renderChooser(true);
 }
 
 void chooserPress() {
   if (chooserSel >= disc.count) {
-    if (!mrWifiSetup()) queueFullToast();  // der Einrichtungsbildschirm erscheint von selbst
+    showDeviceMenu();
     return;
   }
   const FoundPrinter &p = disc.items[chooserSel];
@@ -1501,6 +1626,7 @@ void chooserPress() {
   }
   sessionActive = true;
   strlcpy(sessionName, p.name, sizeof(sessionName));
+  loadBackground(p.host, p.port);
   lostSince = millis();  // gilt als "noch nicht verbunden", bis Moonraker antwortet
   showStatus();
 }
@@ -1564,7 +1690,7 @@ bool meshWaiting = false;
 uint32_t meshSeqAtRequest = 0;
 uint16_t *meshPx = nullptr;         // im PSRAM, beim ersten Anzeigen angelegt
 lv_image_dsc_t meshImg = {};
-lv_obj_t *scrMesh, *bTitle, *bImg, *bInfo, *bLow, *bHigh, *bSpan;
+lv_obj_t *bTitle, *bImg, *bInfo, *bLow, *bHigh, *bSpan;
 
 void buildMeshScreen() {
   scrMesh = makeScreen();
@@ -1814,6 +1940,11 @@ void uiBegin() {
   renderStatus();
   lv_screen_load(scrStatus);
   view = View::Status;
+
+  // Hintergründe jetzt berechnen, solange das WLAN sich verbindet. Später
+  // würde die Bedienung dabei haken.
+  lv_refr_now(nullptr);
+  for (int i = BG_BLACK + 1; i < BG_COUNT; i++) backgroundImage(i);
   lastInputAt = millis();
 }
 
@@ -1844,6 +1975,7 @@ void uiRotate(int detents) {
       } else {
         editValue = constrain(editValue + detents * editStep, editMin, editMax);
         if (editAct == Act::Brightness) boardSetBrightness(editValue);
+        if (editAct == Act::Background) applyBackground(editValue);
       }
       renderEdit();
       break;
@@ -1924,7 +2056,7 @@ void uiLongPress() {
     case View::Edit:
       // Bereits gesendete Bewegungen bleiben, nicht gesendete werden verworfen.
       livePending = 0;
-      if (editAct == Act::Brightness) boardSetBrightness(brightness);
+      revertEdit();
       showMenu(true);
       break;
     case View::Confirm:
@@ -2049,9 +2181,9 @@ void uiLoop() {
       now - lastInputAt > MENU_TIMEOUT_MS) {
     if (view == View::Edit) {
       if (editLive) flushLive();
-      else if (editAct == Act::Brightness) boardSetBrightness(brightness);
+      else revertEdit();
     }
-    showStatus();
+    goHome();
   }
 
   if (toastUntil && (int32_t)(now - toastUntil) > 0) {

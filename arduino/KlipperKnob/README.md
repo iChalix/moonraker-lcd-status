@@ -36,7 +36,13 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Lüfter › | Bauteillüfter und jeder `[fan_generic]` in 10-%-Schritten | Klipper bereit |
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
-| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit | immer |
+| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Hintergrund | immer |
+
+**Hintergrund:** Schwarz, Verlauf, Waben oder Höhenlinien. Beim Drehen erscheint
+die Vorschau, Drücken speichert, langes Drücken verwirft. Das Display merkt sich
+die Wahl für jeden Drucker einzeln (nach IP-Adresse) und für die Druckerauswahl
+(dort unter **System**). Ohne eigene Wahl gilt `DEFAULT_BACKGROUND` aus
+`config.h`. Die WLAN-Einrichtung bleibt schwarz.
 
 **Bed Mesh anzeigen:** Die Karte zeigt die Messwerte von oben, vorne ist unten.
 Blau ist tief, Rot ist hoch, die beiden Ringe markieren den tiefsten und den
@@ -54,13 +60,14 @@ Nach dem Start zeigt das Display alle Drucker im Netz, im Kreis um den Rand
 angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
 „blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
 Fortschrittsring), orange pausiert, rot Fehler, grau Klipper aus oder
-gesperrt. Der letzte Kreis mit WLAN-Symbol ist **WLAN einrichten**. In der
+gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit,
+Hintergrund der Druckerauswahl und **WLAN einrichten** (mit Rückfrage). In der
 Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 
 | Eingabe | Wirkung |
 |---|---|
 | Drehen | nächster Drucker im Kreis |
-| Klick | verbinden |
+| Klick | verbinden, beim Zahnrad das Systemmenü öffnen |
 | Lang drücken | Netz sofort neu durchsuchen |
 
 - Gesucht wird, solange die Auswahl offen ist: Den Zustand aller Drucker fragt
@@ -87,7 +94,8 @@ Ohne gespeichertes WLAN öffnet das Display ein eigenes, offenes WLAN
 Einrichtungsseite von selbst, sonst `192.168.4.1` im Browser aufrufen. Dort
 wählst du dein Netz, gibst das Passwort ein und speicherst. Das Display
 startet neu und verbindet sich.
-- Über den Kreis **WLAN einrichten** in der Druckerauswahl (langes Drücken auf der Statusanzeige) lässt sich das jederzeit wiederholen.
+- Über **System → WLAN einrichten** in der Druckerauswahl (langes Drücken auf
+  der Statusanzeige) lässt sich das jederzeit wiederholen.
   Langes Drücken bricht ab, dann verbindet sich das Display wieder mit dem
   gespeicherten Netz.
 - Ist das gespeicherte WLAN eine Minute lang nicht erreichbar, öffnet sich die
@@ -214,5 +222,6 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 | `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
 | `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |
 | `HttpDate.h` | Uhrzeit aus Moonrakers Antwort lesen |
+| `Background.h` | Hintergrundbilder berechnen |
 | `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |
 | `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |

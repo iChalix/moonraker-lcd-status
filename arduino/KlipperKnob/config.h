@@ -45,6 +45,9 @@
 #define BABYSTEP_MM       0.01f   // Z-Offset während des Drucks
 
 // ---- Bedienung -------------------------------------------------
+// Hintergrund, solange für einen Drucker keiner gewählt ist (Menü System):
+// 0 = Schwarz, 1 = Verlauf, 2 = Waben, 3 = Hoehenlinien
+#define DEFAULT_BACKGROUND  2
 #define DISPLAY_BRIGHTNESS  80     // Startwert in Prozent (wird danach gespeichert)
 #define ENCODER_REVERSE     0      // auf 1 setzen, falls die Drehrichtung falsch ist
 #define ENCODER_FLANKS      2      // Flanken pro Rastung: 2 (gemessen am 2,1"-Board) oder 4

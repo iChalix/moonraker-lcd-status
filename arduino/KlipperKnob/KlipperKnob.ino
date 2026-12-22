@@ -63,15 +63,16 @@ static int takeDetents() {
 // ---------------------------------------------------------------
 // Knopf (PCF8574 P5) und Touch: kurz = Druck, lang = zurück
 // ---------------------------------------------------------------
-static void handlePress() {
-  static uint32_t lastSample = 0;
+// Läuft in einem eigenen Task: Zeichnet das Display gerade ein ganzes Bild,
+// ginge ein kurzer Druck sonst verloren. Nur dieser Task nutzt den I2C-Bus.
+enum class Press : uint8_t { Short, Long };
+static QueueHandle_t pressQueue = nullptr;
+
+static void samplePress() {
   static bool raw = false, stable = false, longFired = false;
   static uint32_t changedAt = 0, pressedAt = 0;
 
   uint32_t now = millis();
-  if (now - lastSample < 10) return;
-  lastSample = now;
-
   bool knob = boardPcf.digitalRead(P5, true) == LOW;
   uint16_t x, y;
   bool touch = boardTouchRead(x, y);
@@ -87,12 +88,29 @@ static void handlePress() {
       pressedAt = now;
       longFired = false;
     } else if (!longFired) {
-      uiPress();
+      const Press p = Press::Short;
+      xQueueSend(pressQueue, &p, 0);
     }
   }
   if (stable && !longFired && now - pressedAt >= LONG_PRESS_MS) {
     longFired = true;
-    uiLongPress();
+    const Press p = Press::Long;
+    xQueueSend(pressQueue, &p, 0);
+  }
+}
+
+static void pressTask(void *) {
+  for (;;) {
+    samplePress();
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+static void handlePress() {
+  Press p;
+  while (xQueueReceive(pressQueue, &p, 0) == pdTRUE) {
+    if (p == Press::Long) uiLongPress();
+    else uiPress();
   }
 }
 
@@ -112,6 +130,10 @@ void setup() {
 
   uiBegin();
   moonrakerBegin();
+
+  // höhere Priorität als loop(), damit das Zeichnen die Abfrage nicht aufhält
+  pressQueue = xQueueCreate(8, sizeof(Press));
+  xTaskCreatePinnedToCore(pressTask, "press", 4096, nullptr, 2, nullptr, 1);
 }
 
 void loop() {
