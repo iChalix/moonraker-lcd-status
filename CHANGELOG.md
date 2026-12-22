@@ -30,6 +30,8 @@ Release einen datierten Abschnitt.
   selbst im Netz, das WLAN richtet man im Browser ein. „Objekt abbrechen“, die Wahl zwischen mehreren Mesh-Profilen, das Tempo
   beim Bewegen und die Info-Seite fehlen noch. Die Druckerbefehle (Heizen,
   Homing, Druckstart usw.) sind noch nicht am Drucker getestet.
+* **Gehäuse „Reaktor“ für KlipperKnob:** Tischständer mit Lamellen und
+  Leuchtfenstern für zweifarbigen Druck, in `cad/knob_reaktor`. Noch nicht gedruckt.
 
 ## [1.19.0] - 2026-12-11
 

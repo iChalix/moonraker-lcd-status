@@ -239,6 +239,36 @@ dimmen oder ausschalten; wird die Druckerauswahl dunkel, geht er mit aus.
   nur mit 10 kΩ nach 5 V. Der zusätzliche Widerstand macht die Flanken steiler.
 - Noch nicht mit einem echten Streifen getestet.
 
+## Gehäuse „Reaktor“ (optional)
+
+In [`cad/knob_reaktor/`](../../cad/knob_reaktor) liegt ein Tischständer mit 60°
+Neigung: eine runde Kapsel mit Lamellen und Leuchtfenstern, etwa 88 mm breit und
+gut 100 mm hoch und tief. **Bisher nur am Rechner geprüft, noch nicht gedruckt.**
+
+| Teil | Farbe | Dateien |
+|---|---|---|
+| Kapsel | dunkel und klar oder weiß | `kapsel.step` oder `kapsel_dunkel.stl` + `kapsel_licht.stl` als ein Objekt mit zwei Teilen |
+| Deckel | dunkel | `deckel.stl` |
+| Fuß | beliebig | `fuss.stl` |
+| Halter (innen) | beliebig | `halter.stl` |
+
+- Die Teile sind für den Druck ohne Stützen ausgelegt. Beide Farben der Kapsel aus demselben Material drucken.
+- Schrauben: 3× M3x10 (Halter am Display), 4× M3x8 (Halter an der Kapsel),
+  1× M3x25 oben im Deckel, 2× M3x30 durch Fuß und Deckel, 2 kurze M3 für die
+  USB-Platine; dazu 7 Gewindeeinsätze M3 (4 in der Kapsel, 3 im Halter). Vorher
+  von Hand prüfen, ob M3 in die Messingbolzen des Displays passt.
+- Zusammenbau: Display von vorn einstecken, Halter von hinten anschrauben, Kabel
+  stecken, Deckel aufsetzen, Fuß von unten anschieben und verschrauben.
+- Im Deckel ist Platz für einen LED-Streifen bis 12 mm Breite und etwa 16 cm Länge
+  (siehe Gehäuselicht) und für eine Micro-USB-Platine (13,2 × 15,2 mm).
+- USB-Platine am Stecker „USB-5V-IN“: GND an GND, D+ an D+, D- an D-, VCC an VBUS,
+  ID bleibt frei. **Nicht nach Kabelfarben gehen:** Bei einem Kabel mit der Reihenfolge
+  Schwarz, Rot, Weiß, Gelb liegen die 5 V hier auf Gelb und D+ auf Rot. Vor dem
+  Einschalten mit dem Multimeter prüfen.
+
+Die Maße stehen in [`cad/knob_reaktor.py`](../../cad/knob_reaktor.py), das Skript
+schreibt alle Dateien neu.
+
 ## Hinweise
 
 - **Drehgeber:** Der Knopf des 2,1"-Boards rastet nach 2 Signalwechseln ein,
