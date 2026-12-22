@@ -6,6 +6,8 @@
 #include "config.h"
 #include "Icons.h"
 #include "Background.h"
+#include "Themes.h"
+#include "Camera.h"
 
 #include <lvgl.h>
 #include <Preferences.h>
@@ -18,35 +20,36 @@
 namespace {
 
 // ---------------------------------------------------------------
-// Farben
+// Farben des gewählten Themas
 // ---------------------------------------------------------------
-constexpr uint32_t COL_BG = 0x000000;
-constexpr uint32_t COL_TEXT = 0xFFFFFF;
-constexpr uint32_t COL_DIM = 0x8A8F98;
-constexpr uint32_t COL_RING = 0x1E2229;
-constexpr uint32_t COL_ACCENT = 0x2F9BFF;
-constexpr uint32_t COL_OK = 0x34C759;
-constexpr uint32_t COL_WARN = 0xFF9F0A;
-constexpr uint32_t COL_ERR = 0xFF453A;
-constexpr uint32_t COL_HOT = 0xFF6B35;
-constexpr uint32_t COL_BED = 0x5AC8FA;
+const Theme *theme = &THEMES[0];
+#define COL_BG (theme->bg)
+#define COL_TEXT (theme->text)
+#define COL_DIM (theme->dim)
+#define COL_RING (theme->ring)
+#define COL_ACCENT (theme->accent)
+#define COL_OK (theme->ok)
+#define COL_WARN (theme->warn)
+#define COL_ERR (theme->err)
+#define COL_HOT (theme->hot)
+#define COL_BED (theme->bed)
 
 lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
 
 // ---------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------
-enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh };
+enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh, Camera };
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
-  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, Background, Speed, Flow,
+  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, Background, ThemeSel, Speed, Flow,
   Home, ZTilt, Qgl, JogX, JogY, JogZ, MoveStep, MotorsOff,
   Preheat, HotendTemp, BedTemp, Cooldown,
   ZOffset, ZStep, ZReset, ZSave,
   MeshShow, MeshCalibrate, MeshLoad, MeshClear, MeshSave,
   Fan, FilLoad, FilUnload, FilTemp,
-  ToolSelect, ToolPark
+  ToolSelect, ToolPark, Camera
 };
 
 // Untermenüs wie im LCD-Projekt
@@ -93,9 +96,10 @@ int liveSent = 0;           // bereits gesendete Rastungen
 float liveBase = 0;
 uint32_t lastLiveSend = 0;
 
-// Hintergrund, für jeden Drucker und den Startbildschirm eigens gespeichert
-int background = DEFAULT_BACKGROUND;  // Wahl für Drucker oder Startbildschirm
-char backgroundKey[12] = "";
+// Thema und Hintergrund, für jeden Drucker und den Startbildschirm eigens gespeichert
+int themeSel = DEFAULT_THEME;
+int background = DEFAULT_BACKGROUND;
+char lookId[10] = "start";            // Prüfsumme der Druckeradresse oder "start"
 
 // Laufender Werkzeugwechsel. Moonraker antwortet erst danach, darum
 // verfolgt das Display ihn am aktiven Werkzeug.
@@ -133,7 +137,7 @@ char sessionName[32] = "";
 uint32_t lostSince = 0;
 
 // Widgets
-lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser;
+lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera;
 lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sTime, *sHot, *sBed, *sHint;
 lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
 lv_obj_t *sCapHot, *sTool[MAX_TOOLS];
@@ -202,7 +206,26 @@ lv_obj_t *makeRing(lv_obj_t *parent, int size, int width, uint32_t color) {
   lv_obj_set_style_arc_width(a, width, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(a, col(COL_RING), LV_PART_MAIN);
   lv_obj_set_style_arc_color(a, col(color), LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(a, theme->ringRound, LV_PART_MAIN);
+  lv_obj_set_style_arc_rounded(a, theme->ringRound, LV_PART_INDICATOR);
   return a;
+}
+
+// Teilt einen Ring in Blöcke: kurze Striche in Hintergrundfarbe darüber
+void splitRing(lv_obj_t *parent, int inner, int outer) {
+  constexpr int GAPS = 16;
+  if (!theme->blocks) return;
+  static lv_point_precise_t points[2][GAPS][2];   // LVGL merkt sich nur den Zeiger
+  lv_point_precise_t(*p)[2] = points[parent == scrStatus ? 0 : 1];
+  for (int i = 0; i < GAPS; i++) {
+    const float a = 2 * (float)M_PI * i / GAPS;
+    p[i][0] = {(lv_value_precise_t)lroundf(240 + inner * cosf(a)), (lv_value_precise_t)lroundf(240 + inner * sinf(a))};
+    p[i][1] = {(lv_value_precise_t)lroundf(240 + outer * cosf(a)), (lv_value_precise_t)lroundf(240 + outer * sinf(a))};
+    lv_obj_t *l = lv_line_create(parent);
+    lv_line_set_points(l, p[i], 2);
+    lv_obj_set_style_line_width(l, 5, 0);
+    lv_obj_set_style_line_color(l, col(COL_BG), 0);
+  }
 }
 
 lv_obj_t *makeRoller(lv_obj_t *parent) {
@@ -216,12 +239,12 @@ lv_obj_t *makeRoller(lv_obj_t *parent) {
   lv_obj_set_style_text_font(r, &lv_font_montserrat_28, LV_PART_MAIN);
   lv_obj_set_style_text_font(r, &lv_font_montserrat_28, LV_PART_SELECTED);
   lv_obj_set_style_text_color(r, col(COL_DIM), LV_PART_MAIN);
-  lv_obj_set_style_text_color(r, col(COL_TEXT), LV_PART_SELECTED);
+  lv_obj_set_style_text_color(r, col(theme->onColor), LV_PART_SELECTED);
   lv_obj_set_style_text_align(r, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
   lv_obj_set_style_text_line_space(r, 18, LV_PART_MAIN);
   lv_obj_set_style_bg_color(r, col(COL_ACCENT), LV_PART_SELECTED);
   lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_PART_SELECTED);
-  lv_obj_set_style_radius(r, 18, LV_PART_SELECTED);
+  lv_obj_set_style_radius(r, std::min(theme->radius, 18), LV_PART_SELECTED);
   return r;
 }
 
@@ -259,6 +282,9 @@ void setNodeStyle(lv_obj_t *n, int borderWidth, uint32_t border, uint32_t bg) {
   if (lv_obj_get_style_border_width(n, 0) != borderWidth) lv_obj_set_style_border_width(n, borderWidth, 0);
   if (!lv_color_eq(lv_obj_get_style_border_color(n, 0), col(border))) lv_obj_set_style_border_color(n, col(border), 0);
   if (!lv_color_eq(lv_obj_get_style_bg_color(n, 0), col(bg))) lv_obj_set_style_bg_color(n, col(bg), 0);
+  const int glow = borderWidth > 2 ? theme->glow : 0;  // nur der gewählte leuchtet
+  if (lv_obj_get_style_shadow_width(n, 0) != glow) lv_obj_set_style_shadow_width(n, glow, 0);
+  if (glow && !lv_color_eq(lv_obj_get_style_shadow_color(n, 0), col(border))) lv_obj_set_style_shadow_color(n, col(border), 0);
 }
 
 void toast(const char *msg, uint32_t color = COL_ACCENT, uint32_t ms = 2500) {
@@ -305,68 +331,158 @@ void loadScreen(lv_obj_t *scr, View v) {
 // ---------------------------------------------------------------
 // Hintergrund
 // ---------------------------------------------------------------
-// Jedes Motiv wird einmal berechnet (0,5 bis 1 s) und bleibt dann im PSRAM.
-const lv_image_dsc_t *backgroundImage(int style) {
-  static lv_image_dsc_t img[BG_COUNT] = {};
-  if (style <= BG_BLACK || style >= BG_COUNT) return nullptr;
-  lv_image_dsc_t &d = img[style];
-  if (!d.data) {
-    const size_t size = BG_SIZE * BG_SIZE * 2;
-    uint16_t *px = (uint16_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
-    BgWave *waves = (BgWave *)heap_caps_malloc(6 * sizeof(BgWave), MALLOC_CAP_SPIRAM);
-    if (px && waves) {
-      backgroundDraw(px, style, waves);
-      d.header.magic = LV_IMAGE_HEADER_MAGIC;
-      d.header.cf = LV_COLOR_FORMAT_RGB565;
-      d.header.w = BG_SIZE;
-      d.header.h = BG_SIZE;
-      d.header.stride = BG_SIZE * 2;
-      d.data_size = size;
-      d.data = (const uint8_t *)px;
-    } else {
-      heap_caps_free(px);
-    }
-    heap_caps_free(waves);
+// Die Motive berechnet ein eigener Task (je 1 bis 3 s), sie liegen im PSRAM.
+// Alle zugleich ließen der Kamera zu wenig Platz (bis 3,9 MB). Bereit liegen
+// darum nur die eingestellten und die, die beim Drehen als Nächste kommen.
+constexpr int BG_KEEP = 7;
+lv_image_dsc_t bgImage[BG_COUNT] = {};
+volatile bool bgReady[BG_COUNT] = {};
+volatile int bgWanted = BG_BLACK;
+volatile int bgHome[2] = {BG_BLACK, BG_BLACK};  // Startbildschirm, Drucker
+int bgShown = BG_BLACK;
+
+// 0 = am wichtigsten. Jeder Wert kommt nur einmal vor.
+int backgroundRank(int style) {
+  const int want = bgWanted;
+  int rank = 0;
+  auto score = [&](int i) {
+    if (i == want) return 0;
+    if (i == bgHome[0] || i == bgHome[1]) return 1;
+    return 1 + abs(i - want);
+  };
+  const int mine = score(style);
+  for (int i = BG_BLACK + 1; i < BG_COUNT; i++) {
+    const int other = score(i);
+    if (other < mine || (other == mine && i < style)) rank++;
   }
-  return d.data ? &d : nullptr;
+  return rank;
 }
 
-// Gilt für alle Bildschirme außer der WLAN-Einrichtung, die bleibt für den
-// QR-Code schwarz.
-void applyBackground(int style) {
-  static int shown = BG_BLACK;
-  if (style == shown) return;
-  shown = style;
-  const lv_image_dsc_t *img = backgroundImage(style);
+// Ein Bild auf Vorrat zurückstellen, wenn ein anderes sofort gebraucht wird
+bool backgroundUrgent(int style) {
+  const int want = bgWanted;
+  return want != style && want != BG_BLACK && !bgReady[want];
+}
+
+void computeBackground(int style) {
+  if (style <= BG_BLACK || style >= BG_COUNT || bgReady[style]) return;
+  const size_t size = BG_SIZE * BG_SIZE * 2;
+  uint16_t *px = (uint16_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+  BgWave *waves = (BgWave *)heap_caps_malloc(6 * sizeof(BgWave), MALLOC_CAP_SPIRAM);
+  if (px && waves && backgroundDraw(px, style, waves, backgroundUrgent)) {
+    lv_image_dsc_t &d = bgImage[style];
+    d.header.magic = LV_IMAGE_HEADER_MAGIC;
+    d.header.cf = LV_COLOR_FORMAT_RGB565;
+    d.header.w = BG_SIZE;
+    d.header.h = BG_SIZE;
+    d.header.stride = BG_SIZE * 2;
+    d.data_size = size;
+    d.data = (const uint8_t *)px;
+    __sync_synchronize();
+    bgReady[style] = true;
+  } else {
+    heap_caps_free(px);
+  }
+  heap_caps_free(waves);
+}
+
+void backgroundTask(void *) {
+  for (;;) {
+    int best = BG_BLACK, bestRank = BG_KEEP, ready = 0;
+    for (int i = BG_BLACK + 1; i < BG_COUNT; i++) {
+      if (bgReady[i]) { ready++; continue; }
+      const int rank = backgroundRank(i);
+      if (rank < bestRank) { best = i; bestRank = rank; }
+    }
+    // Das gewünschte sofort, die übrigen erst, wenn Platz frei ist
+    if (best != BG_BLACK && (best == bgWanted || ready < BG_KEEP)) computeBackground(best);
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+}
+
+// Nicht mehr gebrauchte Bilder freigeben. Nur hier, im Task der Oberfläche,
+// weil LVGL sie sonst gerade zeichnen könnte.
+void trimBackgrounds() {
+  for (int i = BG_BLACK + 1; i < BG_COUNT; i++) {
+    if (!bgReady[i] || i == bgShown || backgroundRank(i) < BG_KEEP) continue;
+    uint8_t *px = (uint8_t *)bgImage[i].data;
+    lv_image_cache_drop(&bgImage[i]);
+    bgImage[i].data = nullptr;
+    __sync_synchronize();
+    bgReady[i] = false;
+    heap_caps_free(px);
+  }
+}
+
+// Setzt das gewünschte Bild, sobald es fertig ist. Gilt für alle Bildschirme
+// außer der WLAN-Einrichtung, die bleibt für den QR-Code ohne Bild.
+void updateBackground() {
+  trimBackgrounds();
+  if (bgShown == bgWanted || (bgWanted != BG_BLACK && !bgReady[bgWanted])) return;
+  bgShown = bgWanted;
+  const lv_image_dsc_t *img = bgShown == BG_BLACK ? nullptr : &bgImage[bgShown];
   for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrChooser}) {
     lv_obj_set_style_bg_image_src(s, img, 0);
   }
 }
 
-void applySavedBackground() {
-  background = constrain(prefs.getInt(backgroundKey, DEFAULT_BACKGROUND), 0, BG_COUNT - 1);
+void applyBackground(int style) {
+  bgWanted = style;
+  updateBackground();
+}
+
+// ---------------------------------------------------------------
+// Thema und Hintergrund je Drucker und für den Startbildschirm
+// ---------------------------------------------------------------
+void rebuildUi();
+
+// NVS-Schlüssel sind höchstens 15 Zeichen lang. Jedes Thema merkt sich
+// seinen eigenen Hintergrund.
+void backgroundKey(int t, char *key, size_t len) {
+  if (t == 0) snprintf(key, len, "bg%s", lookId);
+  else snprintf(key, len, "b%d%s", t, lookId);
+}
+
+void applyTheme(int t) {
+  if (theme != &THEMES[t]) {
+    theme = &THEMES[t];
+    rebuildUi();
+  }
+  char key[16];
+  backgroundKey(t, key, sizeof(key));
+  background = constrain(prefs.getInt(key, t == 0 ? DEFAULT_BACKGROUND : THEMES[t].background), 0, BG_COUNT - 1);
   applyBackground(background);
 }
 
-// Wahl für diesen Drucker laden. NVS-Schlüssel sind höchstens 15 Zeichen
-// lang, darum steht dort eine Prüfsumme der Adresse.
-void loadBackground(const char *host, uint16_t port) {
+void rememberBackground() { bgHome[strcmp(lookId, "start") ? 1 : 0] = background; }
+
+void loadLook() {
+  char key[16];
+  snprintf(key, sizeof(key), "th%s", lookId);
+  themeSel = constrain(prefs.getInt(key, DEFAULT_THEME), 0, THEME_COUNT - 1);
+  applyTheme(themeSel);
+  rememberBackground();
+}
+
+// Statt der Adresse steht im Schlüssel ihre Prüfsumme, sie wäre zu lang.
+void loadPrinterLook(const char *host, uint16_t port) {
   uint32_t h = 2166136261u;
   for (const char *p = host; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
   h = (h ^ port) * 16777619u;
-  snprintf(backgroundKey, sizeof(backgroundKey), "bg%08lx", (unsigned long)h);
-  applySavedBackground();
+  snprintf(lookId, sizeof(lookId), "%08lx", (unsigned long)h);
+  loadLook();
 }
 
-void loadStartBackground() {
-  strlcpy(backgroundKey, "bgstart", sizeof(backgroundKey));
-  applySavedBackground();
+void loadStartLook() {
+  strlcpy(lookId, "start", sizeof(lookId));
+  loadLook();
 }
 
 // Vorschau beim Einstellen verwerfen
 void revertEdit() {
   if (editAct == Act::Brightness) boardSetBrightness(brightness);
   if (editAct == Act::Background) applyBackground(background);
+  if (editAct == Act::ThemeSel) applyTheme(themeSel);
 }
 
 // ---------------------------------------------------------------
@@ -374,7 +490,7 @@ void revertEdit() {
 // ---------------------------------------------------------------
 // Temperaturbogen am Rand, füllt sich von unten nach oben
 lv_obj_t *makeGauge(int from, bool reverse, uint32_t color) {
-  lv_obj_t *a = makeRing(scrStatus, 464, 16, color);
+  lv_obj_t *a = makeRing(scrStatus, 464, theme->ringWidth, color);
   lv_arc_set_rotation(a, from);
   lv_arc_set_bg_angles(a, 0, 130);
   if (reverse) lv_arc_set_mode(a, LV_ARC_MODE_REVERSE);
@@ -383,7 +499,7 @@ lv_obj_t *makeGauge(int from, bool reverse, uint32_t color) {
 
 void buildStatus() {
   scrStatus = makeScreen();
-  sRing = makeRing(scrStatus, 464, 16, COL_ACCENT);
+  sRing = makeRing(scrStatus, 464, theme->ringWidth, COL_ACCENT);
   sNet = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -192, 200);
   sState = makeLabel(scrStatus, &lv_font_montserrat_26, 0, -148, 340);
   sBig = makeLabel(scrStatus, &lv_font_montserrat_48, 0, -88, 300);
@@ -402,7 +518,7 @@ void buildStatus() {
     t = makeLabel(scrStatus, &lv_font_montserrat_16, 0, 40, 40);
     lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(t, col(COL_RING), 0);
-    lv_obj_set_style_radius(t, 12, 0);
+    lv_obj_set_style_radius(t, std::min(theme->radius, 12), 0);
     lv_obj_set_style_pad_ver(t, 3, 0);
     setHidden(t, true);
   }
@@ -412,6 +528,7 @@ void buildStatus() {
   // Leerlauf: Name, Uhr und Temperaturbögen statt des leeren Fortschritts
   sHotArc = makeGauge(115, false, COL_HOT);
   sBedArc = makeGauge(295, true, COL_BED);
+  splitRing(scrStatus, 232 - theme->ringWidth - 1, 234);
   sName = makeLabel(scrStatus, &lv_font_montserrat_28, 0, -148, 260);
   lv_label_set_long_mode(sName, LV_LABEL_LONG_DOT);
   lv_obj_set_height(sName, 34);
@@ -610,8 +727,8 @@ lv_obj_t *makeNode(lv_obj_t *parent, int size, lv_obj_t **label) {
   lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_remove_flag(n, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_size(n, size, size);
-  lv_obj_set_style_radius(n, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(n, col(0x14171C), 0);
+  lv_obj_set_style_radius(n, theme->radius >= 100 ? LV_RADIUS_CIRCLE : theme->radius, 0);
+  lv_obj_set_style_bg_color(n, col(theme->node), 0);
   lv_obj_set_style_bg_opa(n, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(n, 2, 0);
   lv_obj_set_style_pad_all(n, 0, 0);
@@ -678,6 +795,7 @@ void buildMain() {
   if (ready() && st.print == PrintState::Paused) addItem(Act::Resume, LV_SYMBOL_PLAY " Fortsetzen");
   if (active()) addItem(Act::Cancel, LV_SYMBOL_STOP " Abbrechen");
   if (fault()) addItem(Act::FirmwareRestart, LV_SYMBOL_REFRESH " Firmware-Neustart");
+  if (online() && st.camera.url[0]) addItem(Act::Camera, "Kamera " LV_SYMBOL_RIGHT);
   if (idle()) {
     addItem(Act::Files, "Drucken " LV_SYMBOL_RIGHT);
     addSub(MenuId::Home, "Homing");
@@ -794,6 +912,8 @@ void buildTools() {
 void addDisplayItems() {
   char buf[40];
   addItem(Act::Brightness, "Helligkeit");
+  snprintf(buf, sizeof(buf), "Thema: %s", THEMES[themeSel].name);
+  addItem(Act::ThemeSel, buf);
   snprintf(buf, sizeof(buf), "Hintergrund: %s", BG_NAMES[background]);
   addItem(Act::Background, buf);
 }
@@ -879,6 +999,7 @@ const char *menuIcon(const MenuItem &m) {
     case Act::WifiSetup: return LV_SYMBOL_WIFI;
     case Act::Brightness: return ICON_SUN;
     case Act::Background: return LV_SYMBOL_IMAGE;
+    case Act::ThemeSel: return LV_SYMBOL_TINT;
     case Act::Speed: return LV_SYMBOL_NEXT;
     case Act::Flow: return LV_SYMBOL_TINT;
     case Act::Sub:
@@ -933,6 +1054,7 @@ const char *menuIcon(const MenuItem &m) {
       snprintf(buf, sizeof(buf), "T%d", m.arg);
       return buf;
     case Act::ToolPark: return "P";
+    case Act::Camera: return LV_SYMBOL_VIDEO;
     default: return "?";
   }
 }
@@ -940,7 +1062,7 @@ const char *menuIcon(const MenuItem &m) {
 uint32_t menuColor(const MenuItem &m) {
   if (dangerous(m.act)) return COL_ERR;
   if (m.act == Act::Back) return COL_DIM;
-  if (m.act == Act::Sub || m.act == Act::Files) return COL_ACCENT;
+  if (m.act == Act::Sub || m.act == Act::Files || m.act == Act::Camera) return COL_ACCENT;
   if (m.act == Act::Resume || (m.act == Act::ToolSelect && m.arg == st.toolActive)) return COL_OK;
   if (m.act == Act::Pause || m.act == Act::FirmwareRestart || m.act == Act::KlipperRestart ||
       m.act == Act::HostReboot) return COL_WARN;
@@ -997,9 +1119,13 @@ void applyMenuSelection(bool) {
     if (lv_obj_get_width(mNode[i]) != sz) lv_obj_set_size(mNode[i], sz, sz);
     bool danger = dangerous(menu[i].act);
     // Gefährliche Punkte (Not-Aus) immer rot, nie blau
-    setNodeStyle(mNode[i], sel ? 4 : 2,
+    const bool block = theme->blocks && !danger;
+    const uint32_t fill = BLOCK_COLORS[i % (sizeof(BLOCK_COLORS) / sizeof(BLOCK_COLORS[0]))];
+    if (block) setNodeStyle(mNode[i], sel ? 4 : 2, sel ? 0xFFFFFF : fill, fill);
+    else setNodeStyle(mNode[i], sel ? 4 : 2,
                  danger ? COL_ERR : sel ? (c == COL_TEXT ? COL_ACCENT : c) : COL_RING,
-                 danger ? (sel ? 0xB3261E : 0x3A1412) : sel ? 0x1C2633 : 0x14171C);
+                 danger ? (sel ? 0xB3261E : 0x3A1412) : sel ? theme->nodeSel : theme->node);
+    const uint32_t iconCol = block ? theme->onColor : sel ? COL_TEXT : c;
     const char *icon = menuIcon(menu[i]);
     const lv_image_dsc_t *img = iconImage(icon);
     bool image = img != nullptr;
@@ -1007,13 +1133,13 @@ void applyMenuSelection(bool) {
     setHidden(mNodeLbl[i], image);
     if (image) {
       if (lv_image_get_src(mNodeImg[i]) != img) lv_image_set_src(mNodeImg[i], img);
-      const lv_color_t want = col(sel ? COL_TEXT : c);
+      const lv_color_t want = col(iconCol);
       if (!lv_color_eq(lv_obj_get_style_image_recolor(mNodeImg[i], 0), want)) {
         lv_obj_set_style_image_recolor(mNodeImg[i], want, 0);
       }
     } else {
       setText(mNodeLbl[i], icon);
-      setTextColor(mNodeLbl[i], sel ? COL_TEXT : c);
+      setTextColor(mNodeLbl[i], iconCol);
     }
   }
 
@@ -1121,6 +1247,7 @@ void menuUp() {
 void buildEditScreen() {
   scrEdit = makeScreen();
   eRing = makeRing(scrEdit, 440, 22, COL_ACCENT);
+  splitRing(scrEdit, 197, 222);
   eTitle = makeLabel(scrEdit, &lv_font_montserrat_26, 0, -112, 320);
   eValue = makeLabel(scrEdit, &lv_font_montserrat_48, 0, -28, 370);
   eUnit = makeLabel(scrEdit, &lv_font_montserrat_20, 0, 26, 320, COL_DIM);
@@ -1138,12 +1265,14 @@ void renderEdit() {
     if (editAct == Act::MoveStep) snprintf(buf, sizeof(buf), "%g", MOVE_STEPS[editValue]);
     else if (editAct == Act::ZStep) snprintf(buf, sizeof(buf), "%g", Z_STEPS[editValue]);
     else if (editAct == Act::Background) strlcpy(buf, BG_NAMES[editValue], sizeof(buf));
+    else if (editAct == Act::ThemeSel) strlcpy(buf, THEMES[editValue].name, sizeof(buf));
     else snprintf(buf, sizeof(buf), percent ? "%d %%" : "%d", editValue);
     setText(eValue, buf);
 
     int span = editMax - editMin;
     bool hot = editAct == Act::HotendTemp || editAct == Act::FilTemp;
-    setRing(eRing, span > 0 ? (editValue - editMin) * 1000 / span : 0,
+    if (editAct == Act::ThemeSel) setRing(eRing, 1000 * (editValue + 1) / THEME_COUNT, COL_ACCENT);  // nie leer, zeigt die Farbe
+    else setRing(eRing, span > 0 ? (editValue - editMin) * 1000 / span : 0,
             hot ? COL_HOT : editAct == Act::BedTemp ? COL_BED : COL_ACCENT);
 
     buf[0] = '\0';
@@ -1222,6 +1351,10 @@ void showEdit(Act a, int arg = 0) {
     case Act::Background:
       title = "Hintergrund"; unit = menuId == MenuId::Device ? "Startbildschirm" : sessionName;
       editMin = 0; editMax = BG_COUNT - 1; editStep = 1; editValue = background;
+      break;
+    case Act::ThemeSel:
+      title = "Thema"; unit = menuId == MenuId::Device ? "Startbildschirm" : sessionName;
+      editMin = 0; editMax = THEME_COUNT - 1; editStep = 1; editValue = themeSel;
       break;
     case Act::MoveStep:
       title = "Schritt"; unit = "mm je Rastung";
@@ -1305,8 +1438,17 @@ void sendEdit() {
       return;
     case Act::Background:
       background = editValue;
-      if (backgroundKey[0]) prefs.putInt(backgroundKey, background);
+      backgroundKey(themeSel, g, sizeof(g));
+      prefs.putInt(g, background);
+      rememberBackground();
       toast("Hintergrund gespeichert", COL_OK, 1500);
+      return;
+    case Act::ThemeSel:
+      themeSel = editValue;
+      snprintf(g, sizeof(g), "th%s", lookId);
+      prefs.putInt(g, themeSel);
+      rememberBackground();
+      toast("Thema gespeichert", COL_OK, 1500);
       return;
     case Act::FilTemp: filamentTemp = editValue; return;
     case Act::MoveStep: moveStepIdx = editValue; return;
@@ -1329,7 +1471,7 @@ void buildConfirmScreen() {
   cYes = makeLabel(scrConfirm, &lv_font_montserrat_30, 85, 70, 140);
   for (lv_obj_t *b : {cNo, cYes}) {
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(b, 18, 0);
+    lv_obj_set_style_radius(b, std::min(theme->radius, 18), 0);
     lv_obj_set_style_pad_ver(b, 14, 0);
   }
   lv_label_set_text(cNo, "Nein");
@@ -1345,6 +1487,8 @@ void renderConfirm() {
   lv_obj_set_style_bg_color(cNo, col(confirmYes ? COL_RING : noCol), 0);
   lv_obj_set_style_bg_color(cYes, col(confirmYes ? (danger ? COL_ERR : COL_OK) : COL_RING), 0);
   setTextColor(cTitle, danger ? COL_ERR : COL_TEXT);
+  setTextColor(cNo, danger ? 0xFFFFFF : confirmYes ? COL_TEXT : theme->onColor);
+  setTextColor(cYes, danger ? 0xFFFFFF : confirmYes ? theme->onColor : COL_TEXT);
 }
 
 void askConfirm(Act a, const char *title, const char *text, const char *arg = "", int num = 0) {
@@ -1586,8 +1730,8 @@ void buildChooserScreen() {
     lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(n, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(n, NODE_SIZE, NODE_SIZE);
-    lv_obj_set_style_radius(n, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(n, col(0x14171C), 0);
+    lv_obj_set_style_radius(n, theme->radius >= 100 ? LV_RADIUS_CIRCLE : theme->radius, 0);
+    lv_obj_set_style_bg_color(n, col(theme->node), 0);
     lv_obj_set_style_bg_opa(n, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(n, 2, 0);
     lv_obj_set_style_pad_all(n, 0, 0);
@@ -1628,11 +1772,12 @@ void styleNode(int i, bool selected, uint32_t color, const char *text, int progr
   lv_obj_t *n = kNode[i];
   int size = selected ? NODE_SIZE_SEL : NODE_SIZE;
   if (lv_obj_get_width(n) != size) lv_obj_set_size(n, size, size);
-  setNodeStyle(n, selected ? 4 : 2, selected ? color : COL_RING, selected ? 0x1C2633 : 0x14171C);
+  if (theme->blocks) setNodeStyle(n, selected ? 4 : 2, selected ? 0xFFFFFF : color, color);
+  else setNodeStyle(n, selected ? 4 : 2, selected ? color : COL_RING, selected ? theme->nodeSel : theme->node);
   setText(kNodeLbl[i], text);
-  setTextColor(kNodeLbl[i], selected ? COL_TEXT : color);
+  setTextColor(kNodeLbl[i], theme->blocks ? theme->onColor : selected ? COL_TEXT : color);
   setHidden(kNodeArc[i], progress < 0);
-  if (progress >= 0) setRing(kNodeArc[i], progress * 10, color);
+  if (progress >= 0) setRing(kNodeArc[i], progress * 10, theme->blocks ? theme->onColor : color);
 }
 
 void renderChooser(bool force) {
@@ -1671,7 +1816,7 @@ void renderChooser(bool force) {
   if (sel == n - 1) {
     setText(kName, "System");
     setText(kState, "");
-    setText(kTemps, "Hintergrund, WLAN");
+    setText(kTemps, "Thema, WLAN");
     snprintf(buf, sizeof(buf), "Netz: %s", st.ssid[0] ? st.ssid : "-");
     setText(kHost, buf);
     setText(kHint, "Klick = oeffnen\nLang = neu suchen");
@@ -1693,7 +1838,7 @@ void renderChooser(bool force) {
 
 void showChooser(bool rescan) {
   sessionActive = false;
-  loadStartBackground();
+  loadStartLook();
   lostSince = 0;
   if (!mrChooser(rescan)) queueFullToast();
   // zuletzt gewählten Drucker vorwählen, nach dem Systemmenü wieder System
@@ -1730,7 +1875,7 @@ void chooserPress() {
   }
   sessionActive = true;
   strlcpy(sessionName, p.name, sizeof(sessionName));
-  loadBackground(p.host, p.port);
+  loadPrinterLook(p.host, p.port);
   lostSince = millis();  // gilt als "noch nicht verbunden", bis Moonraker antwortet
   showStatus();
 }
@@ -1858,6 +2003,96 @@ void showMesh() {
   meshWaiting = true;
   renderMesh();
   loadScreen(scrMesh, View::Mesh);
+}
+
+// ---------------------------------------------------------------
+// Kamera: Einzelbilder der Webcam, Drehen zoomt
+// ---------------------------------------------------------------
+bool cameraOn = false;
+bool cameraSeen = false;             // seit dem Öffnen kam ein Bild
+uint32_t cameraFrameAt = 0;
+uint32_t cameraZoomAt = 0;           // Zoomstufe kurz einblenden
+int cameraZoomSel = CAM_ZOOM_DEFAULT;
+lv_obj_t *vImg, *vInfo, *vZoom, *vState;
+
+lv_obj_t *makeBadge(lv_obj_t *parent, const lv_font_t *font, int y) {
+  lv_obj_t *l = makeLabel(parent, font, 0, y, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(l, col(COL_BG), 0);
+  lv_obj_set_style_bg_opa(l, LV_OPA_60, 0);
+  lv_obj_set_style_radius(l, 12, 0);
+  lv_obj_set_style_pad_hor(l, 12, 0);
+  lv_obj_set_style_pad_ver(l, 4, 0);
+  return l;
+}
+
+void buildCameraScreen() {
+  scrCamera = makeScreen();
+  vImg = lv_image_create(scrCamera);
+  lv_obj_center(vImg);
+  vInfo = makeLabel(scrCamera, &lv_font_montserrat_22, 0, 0, 340);
+  vZoom = makeBadge(scrCamera, &lv_font_montserrat_20, -190);
+  vState = makeBadge(scrCamera, &lv_font_montserrat_20, 192);
+}
+
+void renderCamera() {
+  char buf[64];
+  const uint32_t now = millis();
+  // erst nach ein paar Sekunden ohne Bild melden, einzelne Aussetzer sind egal
+  const bool stale = now - cameraFrameAt > 5000;
+  setHidden(vImg, !cameraSeen || stale);
+  setHidden(vInfo, cameraSeen && !stale);
+  if (!cameraSeen || stale) {
+    cameraError(buf, sizeof(buf));
+    setText(vInfo, buf[0] ? buf : "Lade Kamerabild ...");
+  }
+  setHidden(vZoom, now - cameraZoomAt > 1500);
+  setText(vZoom, CAM_ZOOM_NAMES[cameraZoomSel]);
+
+  const bool job = active();
+  setHidden(vState, !job);
+  if (job) {
+    snprintf(buf, sizeof(buf), "%s%d %%", st.print == PrintState::Paused ? "Pausiert  " : "",
+             (int)lroundf(st.progress * 100));
+    setText(vState, buf);
+  }
+}
+
+void showCamera() {
+  cameraOn = true;
+  cameraSeen = false;
+  cameraFrameAt = millis();
+  cameraZoomAt = millis() - 60000;
+  cameraOpen(st.camera, cameraZoomSel);
+  renderCamera();
+  loadScreen(scrCamera, View::Camera);
+}
+
+// Fertige Bilder anzeigen; beim Verlassen der Ansicht nicht weiter laden
+void cameraLoop() {
+  if (!cameraOn) return;
+  if (view != View::Camera) {
+    cameraOn = false;
+    cameraClose();
+    return;
+  }
+  const uint16_t *px = cameraFrame();
+  if (px) {
+    static lv_image_dsc_t img[2] = {};
+    static int which = 0;
+    which = 1 - which;
+    lv_image_dsc_t &d = img[which];
+    d.header.magic = LV_IMAGE_HEADER_MAGIC;
+    d.header.cf = LV_COLOR_FORMAT_RGB565;
+    d.header.w = CAM_SIZE;
+    d.header.h = CAM_SIZE;
+    d.header.stride = CAM_SIZE * 2;
+    d.data_size = CAM_SIZE * CAM_SIZE * 2;
+    d.data = (const uint8_t *)px;
+    lv_image_set_src(vImg, &d);
+    cameraSeen = true;
+    cameraFrameAt = millis();
+  }
+  renderCamera();
 }
 
 void sendSimple(const char *gcode, const char *msg) {
@@ -2023,6 +2258,7 @@ void runAction(const MenuItem &item) {
       return;
     }
     case Act::MeshShow: showMesh(); return;
+    case Act::Camera: showCamera(); return;
     case Act::MeshCalibrate:
       askConfirm(Act::MeshCalibrate, "Mesh kalibrieren?", "Das Bett wird vermessen.", "", item.arg);
       return;
@@ -2053,6 +2289,40 @@ void runAction(const MenuItem &item) {
   }
 }
 
+void buildScreens() {
+  buildStatus();
+  buildMenuScreen();
+  buildEditScreen();
+  buildConfirmScreen();
+  buildFilesScreen();
+  buildMeshScreen();
+  buildCameraScreen();
+  buildChooserScreen();
+  buildSetupScreen();
+}
+
+// Nach einem Themenwechsel alle Bildschirme neu anlegen. Erst löschen, dann
+// bauen: Beides zugleich bräuchte zu viel internen Speicher. Der Aufrufer
+// lädt danach seinen Bildschirm.
+void rebuildUi() {
+  lv_obj_t *blank = lv_obj_create(nullptr);
+  lv_screen_load(blank);
+  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrCamera, scrChooser, scrSetup}) {
+    lv_obj_delete(s);
+  }
+  sToolCount = -1;
+  mLaidOut = -1;
+  mSizeShown = 0;
+  zoomSel = -1;
+  kLaidOut = -1;
+  bgShown = BG_BLACK;
+  buildScreens();
+  lv_obj_set_style_text_color(toastLbl, col(theme->onColor), 0);
+  renderStatus();
+  lv_screen_load(scrStatus);
+  lv_obj_delete(blank);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------
@@ -2063,20 +2333,13 @@ void uiBegin() {
   brightness = constrain(prefs.getInt("bright", DISPLAY_BRIGHTNESS), 10, 100);
   boardSetBrightness(brightness);
 
-  buildStatus();
-  buildMenuScreen();
-  buildEditScreen();
-  buildConfirmScreen();
-  buildFilesScreen();
-  buildMeshScreen();
-  buildChooserScreen();
-  buildSetupScreen();
+  buildScreens();
 
   toastLbl = lv_label_create(lv_layer_top());
   lv_obj_set_width(toastLbl, 330);
   lv_obj_align(toastLbl, LV_ALIGN_CENTER, 0, 130);
   lv_obj_set_style_text_font(toastLbl, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(toastLbl, col(COL_TEXT), 0);
+  lv_obj_set_style_text_color(toastLbl, col(theme->onColor), 0);
   lv_obj_set_style_text_align(toastLbl, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_bg_opa(toastLbl, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(toastLbl, 16, 0);
@@ -2087,10 +2350,8 @@ void uiBegin() {
   lv_screen_load(scrStatus);
   view = View::Status;
 
-  // Hintergründe jetzt berechnen, solange das WLAN sich verbindet. Später
-  // würde die Bedienung dabei haken.
-  lv_refr_now(nullptr);
-  for (int i = BG_BLACK + 1; i < BG_COUNT; i++) backgroundImage(i);
+  loadStartLook();
+  xTaskCreatePinnedToCore(backgroundTask, "background", 4096, nullptr, 0, nullptr, 0);
   lastInputAt = millis();
 }
 
@@ -2107,6 +2368,11 @@ void uiRotate(int detents) {
   switch (view) {
     case View::Mesh:
       break;
+    case View::Camera:
+      cameraZoomSel = clampSel(cameraZoomSel + detents, CAM_ZOOMS);
+      cameraZoomAt = millis();
+      cameraZoom(cameraZoomSel);
+      break;
     case View::Status:
       if (sessionActive && st.apiOk) showMenu(false);
       else if (st.wifiOk) showChooser(false);
@@ -2122,6 +2388,12 @@ void uiRotate(int detents) {
         editValue = constrain(editValue + detents * editStep, editMin, editMax);
         if (editAct == Act::Brightness) boardSetBrightness(editValue);
         if (editAct == Act::Background) applyBackground(editValue);
+        if (editAct == Act::ThemeSel && &THEMES[editValue] != theme) {
+          const int v = editValue;
+          applyTheme(v);              // baut alle Bildschirme neu auf
+          showEdit(Act::ThemeSel);
+          editValue = v;
+        }
       }
       renderEdit();
       break;
@@ -2145,6 +2417,7 @@ void uiPress() {
   if (wakeOnly()) return;
   switch (view) {
     case View::Mesh:
+    case View::Camera:
       showMenu(true);
       break;
     case View::Status:
@@ -2190,6 +2463,7 @@ void uiLongPress() {
   if (wakeOnly()) return;
   switch (view) {
     case View::Mesh:
+    case View::Camera:
       showMenu(true);
       break;
     case View::Status:
@@ -2339,13 +2613,16 @@ void uiLoop() {
   }
 
   if (view != View::Status && view != View::Setup && view != View::Chooser &&
-      now - lastInputAt > MENU_TIMEOUT_MS) {
+      now - lastInputAt > (view == View::Camera ? CAMERA_TIMEOUT_MS : MENU_TIMEOUT_MS)) {
     if (view == View::Edit) {
       if (editLive) flushLive();
       else revertEdit();
     }
     goHome();
   }
+
+  cameraLoop();
+  updateBackground();
 
   if (toastUntil && (int32_t)(now - toastUntil) > 0) {
     setHidden(toastLbl, true);

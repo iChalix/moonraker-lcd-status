@@ -46,8 +46,7 @@ static Arduino_RGB_Display *boardGfx = new Arduino_RGB_Display(
   GFX_NOT_DEFINED, st7701_type5_init_operations,
   sizeof(st7701_type5_init_operations));
 
-static uint8_t *boardBuf1 = nullptr;
-static uint8_t *boardBuf2 = nullptr;
+static uint8_t *boardBuf = nullptr;
 static lv_display_t *boardDisplay = nullptr;
 
 inline void boardPowerOn() {
@@ -94,15 +93,16 @@ inline void boardLvglBegin() {
   lv_init();
   lv_tick_set_cb(millis);
 
-  const size_t bytes = sizeof(uint16_t) * SCREEN_WIDTH * 40;
-  boardBuf1 = (uint8_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-  boardBuf2 = (uint8_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-  if (!boardBuf1) boardBuf1 = (uint8_t *)malloc(bytes);
-  if (!boardBuf2) boardBuf2 = (uint8_t *)malloc(bytes);
+  // Im internen Speicher: Ein volles Bild dauert damit etwa halb so lange wie
+  // mit Puffern im PSRAM (gemessen 61 statt 110 ms). Ein zweiter Puffer bringt
+  // nichts, weil das Übertragen nicht im Hintergrund läuft.
+  const size_t bytes = sizeof(uint16_t) * SCREEN_WIDTH * 20;
+  boardBuf = (uint8_t *)heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!boardBuf) boardBuf = (uint8_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
 
   boardDisplay = lv_display_create(SCREEN_WIDTH, SCREEN_HEIGHT);
   lv_display_set_color_format(boardDisplay, LV_COLOR_FORMAT_RGB565);
-  lv_display_set_buffers(boardDisplay, boardBuf1, boardBuf2, bytes,
+  lv_display_set_buffers(boardDisplay, boardBuf, nullptr, bytes,
                          LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(boardDisplay,
     [](lv_display_t *d, const lv_area_t *a, uint8_t *p) {

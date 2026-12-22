@@ -48,10 +48,15 @@
 // Hintergrund, solange für einen Drucker keiner gewählt ist (Menü System):
 // 0 = Schwarz, 1 = Verlauf, 2 = Waben, 3 = Hoehenlinien
 #define DEFAULT_BACKGROUND  2
+// Thema, solange keins gewählt ist: 0 = Standard, 1 = Tron, 2 = Matrix, 3 = Blade Runner,
+// 4 = Cyberpunk, 5 = Nostromo, 6 = LCARS, 7 = Synthwave, 8 = JARVIS
+#define DEFAULT_THEME       0
 #define DISPLAY_BRIGHTNESS  80     // Startwert in Prozent (wird danach gespeichert)
 #define ENCODER_REVERSE     0      // auf 1 setzen, falls die Drehrichtung falsch ist
 #define ENCODER_FLANKS      2      // Flanken pro Rastung: 2 (gemessen am 2,1"-Board) oder 4
 #define ENCODER_DEBUG       0      // 1 = Drehgeber-Signale über USB ausgeben (115200 Baud)
 #define LONG_PRESS_MS       700    // langer Druck = zurück
 #define MENU_TIMEOUT_MS     30000  // ohne Eingabe zurück zur Statusanzeige
+#define CAMERA_TIMEOUT_MS   300000 // Kamera ohne Eingabe schliessen
+#define CAMERA_INTERVAL_MS  200    // mindestens so lange zwischen zwei Kamerabildern
 #define LIVE_SEND_MS        200    // Live-Befehle (Bewegen, Z-Offset) bündeln

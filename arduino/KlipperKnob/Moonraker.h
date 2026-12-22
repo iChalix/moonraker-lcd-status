@@ -3,6 +3,7 @@
 #include "config.h"
 #include "BedMesh.h"
 #include "Tools.h"
+#include "CameraView.h"
 
 // Zustand von Klipper selbst (webhooks.state)
 enum class KlippyState : uint8_t { Offline, Startup, Ready, Shutdown, Error };
@@ -52,6 +53,7 @@ struct PrinterStatus {
   char filename[96] = "";
   char message[96] = "";            // Klipper-Meldung bei Fehlern
   char note[96] = "";               // Anzeigetext per M117
+  CameraConfig camera;              // erste Webcam aus Moonraker
   char ip[16] = "";
 
   // Letzte Fehlermeldung eines Befehls; errorSeq zählt hoch, wenn eine neue kommt.

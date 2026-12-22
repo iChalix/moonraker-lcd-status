@@ -47,6 +47,7 @@ Preferences prefs;
 bool mdnsStarted = false;
 bool capsWanted = true;     // Fähigkeiten des Druckers neu lesen
 String fanQuery;            // "&fan_generic%20name=speed" je Lüfter
+uint32_t cameraAt = 0;      // Webcam zuletzt abgefragt, 0 = noch nie
 String toolQuery;           // Makros T0, T1, ... und weitere Extruder
 
 // Nur die Felder, die das Display braucht. Das hält die Antwort klein.
@@ -358,6 +359,33 @@ void pollStatus() {
                       : (s["webhooks"]["state_message"] | "");
   strlcpy(shared.message, msg, sizeof(shared.message));
   strlcpy(shared.note, s["display_status"]["message"] | "", sizeof(shared.note));
+}
+
+// Erste eingeschaltete Webcam mit Einzelbild. Geht auch ohne Klipper und wird
+// ab und zu wiederholt, falls man die Kamera erst später einrichtet.
+void loadCamera() {
+  cameraAt = millis() | 1;
+  HTTPClient http;
+  beginRequest(http, "/server/webcams/list", 2500);
+  CameraConfig cam;
+  const int code = http.GET();
+  if (code == 200) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getString())) {
+      for (JsonObject w : doc["result"]["webcams"].as<JsonArray>()) {
+        if (!(w["enabled"] | true)) continue;
+        if (!cameraUrl(curHost, w["snapshot_url"] | "", cam.url, sizeof(cam.url))) continue;
+        cam.rotation = w["rotation"] | 0;
+        cam.flipH = w["flip_horizontal"] | false;
+        cam.flipV = w["flip_vertical"] | false;
+        break;
+      }
+    }
+  }
+  http.end();
+  if (code != 200 && code != 404) return;  // Aussetzer: die Kamera behalten
+  Lock l;
+  shared.camera = cam;
 }
 
 // Messwerte des aktiven Bed Mesh. Die gespeicherten Profile bleiben draußen,
@@ -781,6 +809,8 @@ void publishHost() {
   shared.tools = ToolCaps();
   shared.toolActive = TOOL_UNKNOWN;
   shared.note[0] = '\0';
+  shared.camera = CameraConfig();
+  cameraAt = 0;
   shared.hostSet = curHost[0] != '\0';
   strlcpy(shared.host, curHost, sizeof(shared.host));
   shared.port = curPort;
@@ -941,13 +971,15 @@ void netTask(void *) {
     uint32_t since = millis() - lastPoll;
     if (haveHost && (lastPoll == 0 || since >= interval)) {
       pollStatus();
-      bool ready;
+      bool ready, online;
       {
         Lock l;
+        online = shared.apiOk;
         ready = shared.apiOk && shared.klippy == KlippyState::Ready;
       }
       if (!ready) capsWanted = true;        // nach einem Neustart von Klipper neu lesen
       else if (capsWanted) loadCaps();
+      if (online && (!cameraAt || millis() - cameraAt > 30000)) loadCamera();
       lastPoll = millis();
       pollSoon = false;
       continue;

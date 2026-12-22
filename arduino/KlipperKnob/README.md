@@ -29,6 +29,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Not-Aus | mit Rückfrage „Sicher?“, Nein vorgewählt | Klipper bereit |
 | Pause / Fortsetzen / Abbrechen | Abbrechen mit Rückfrage | beim Druck |
 | Firmware-Neustart | | Klipper gestoppt |
+| Kamera › | Bild der Webcam | wenn Moonraker eine kennt, auch beim Druck |
 | Drucken › | neueste G-Code-Dateien, Start mit Rückfrage | ohne Druck |
 | Homing › | Alle Achsen, X und Y, X, Y, Z; Z-Tilt bzw. Gantry ausrichten, falls vorhanden („(ok)“ = schon ausgerichtet) | ohne Druck |
 | Achsen bewegen › | X, Y, Z live bewegen (nach dem Homing), Schritt 0,1/1/10 mm, Motoren aus | ohne Druck |
@@ -39,7 +40,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
-| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Hintergrund | immer |
+| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Thema, Hintergrund | immer |
 
 **Werkzeuge:** Das Display erkennt Werkzeugwechsler an den Makros `T0`, `T1`, …
 und mehrere Extruder an `[extruder1]` usw., höchstens acht. Welches Werkzeug am
@@ -50,11 +51,33 @@ Hotends, Filament und Druckstart; nach drei Minuten ohne Meldung warnt es. Ist d
 Kopf leer, heizt es das Hotend nicht und lädt kein Filament. Beim Laden und
 Entladen über eigene Makros schickt es `TOOL=` mit.
 
-**Hintergrund:** Schwarz, Verlauf, Waben oder Höhenlinien. Beim Drehen erscheint
-die Vorschau, Drücken speichert, langes Drücken verwirft. Das Display merkt sich
+**Kamera:** Zeigt Einzelbilder der ersten in Moonraker eingetragenen Webcam (in
+Mainsail oder Fluidd unter den Kamera-Einstellungen). Drehen zoomt zwischen ganzem
+Bild, bildfüllend, 1,5x, 2x und 3x, Klick oder langes Drücken führt zurück. Beim
+Druck steht unten der Fortschritt. Drehung und Spiegelung aus Moonraker gelten
+auch hier. Geladen wird nur, solange die Ansicht offen ist, nach 5 Minuten ohne
+Eingabe schließt sie sich (`CAMERA_TIMEOUT_MS`).
+- Nötig ist eine Adresse für Einzelbilder (`snapshot_url`) per `http`, die ein
+  JPEG bis 1280×960 und 512 KB liefert. Reines H.264, WebRTC oder RTSP geht nicht.
+- Empfohlen sind 640×480 mit MJPEG: Mehr zeigt das Display nicht, und der Pi hat
+  weniger zu tun.
+
+**Thema:** Standard, Tron, Matrix, Blade Runner, Cyberpunk, Nostromo, LCARS,
+Synthwave oder JARVIS. Ein Thema bestimmt Farben, Formen der Kreise und Ringe und bringt einen eigenen Hintergrund mit. Beim Drehen
+erscheint die Vorschau, Drücken speichert. Gespeichert wird es wie der Hintergrund
+für jeden Drucker und für die Druckerauswahl. Not-Aus und Fehler sind in jedem
+Thema rot. Vorgabe ist `DEFAULT_THEME` aus `config.h`, eigene Themen lassen sich
+in `Themes.h` ergänzen.
+
+**Hintergrund:** Schwarz, Verlauf, Waben, Höhenlinien, Lichtraster, Code-Regen,
+Neonstadt, Störung, Röhre, Blöcke, Abendsonne oder Technikringe, frei mit
+jedem Thema kombinierbar. Beim Drehen erscheint die Vorschau, Drücken speichert, langes Drücken verwirft. Das Display merkt sich
 die Wahl für jeden Drucker einzeln (nach IP-Adresse) und für die Druckerauswahl
-(dort unter **System**). Ohne eigene Wahl gilt `DEFAULT_BACKGROUND` aus
-`config.h`. Die WLAN-Einrichtung bleibt schwarz.
+(dort unter **System**), und zwar je Thema. Ohne eigene Wahl gilt der Hintergrund
+des Themas, bei Standard `DEFAULT_BACKGROUND` aus `config.h`. Die WLAN-Einrichtung bleibt
+schwarz. Das Display berechnet die Bilder selbst (je 1 bis 3 s) und hält höchstens
+sieben bereit, damit der Kamera genug Speicher bleibt. Bei schnellem Drehen kommt
+der Hintergrund darum manchmal etwas später.
 
 **Bed Mesh anzeigen:** Die Karte zeigt die Messwerte von oben, vorne ist unten.
 Blau ist tief, Rot ist hoch, die beiden Ringe markieren den tiefsten und den
@@ -73,7 +96,7 @@ angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
 „blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
 Fortschrittsring), orange pausiert, rot Fehler, grau Klipper aus oder
 gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit,
-Hintergrund der Druckerauswahl und **WLAN einrichten** (mit Rückfrage). In der
+Thema und Hintergrund der Druckerauswahl und **WLAN einrichten** (mit Rückfrage). In der
 Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 
 | Eingabe | Wirkung |
@@ -220,7 +243,8 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
   getauscht, sonst erscheint Rot als Blau und Blau als Orange.
 - Getestet auf dem Display: Start, WLAN-Einrichtung, Druckerauswahl mit zwei
   Druckern, Menü, Mesh-Karte, Farben und Drehgeber (ESP32-Kern 3.3.13, mit QR-Code).
-  Kompiliert auch ohne QR-Code. Am Drucker geprüft: Werkzeugwechsel. Noch nicht
+  Kompiliert auch ohne QR-Code. Am Drucker geprüft: Werkzeugwechsel. Die
+  Kamera ist bisher nur mit einer nachgestellten Webcam geprüft. Noch nicht
   am Drucker geprüft sind die übrigen Befehle (Heizen, Homing, Bewegen, Druckstart, Not-Aus usw.).
 
 ## Dateien
@@ -234,7 +258,10 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 | `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
 | `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |
 | `Tools.h` | Werkzeuge erkennen und wechseln |
+| `Camera.cpp/.h` | Webcam-Bilder laden und entpacken, in eigenem Task |
+| `CameraView.h` | Kamerabild zuschneiden, zoomen und drehen |
 | `HttpDate.h` | Uhrzeit aus Moonrakers Antwort lesen |
+| `Themes.h` | Themen: Farben, Formen, Hintergrund |
 | `Background.h` | Hintergrundbilder berechnen |
 | `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |
 | `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |

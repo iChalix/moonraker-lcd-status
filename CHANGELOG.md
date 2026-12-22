@@ -19,10 +19,13 @@ Release einen datierten Abschnitt.
   rundes 480×480-Display mit Drehknopf), in `arduino/KlipperKnob`. Sie spricht
   direkt mit Moonraker, der Dienst auf dem Pi ist dafür nicht nötig.
   Druckerauswahl und Menü sind im Kreis angeordnet, die Untermenüs folgen dem
-  Text-LCD. Ohne Druck zeigt sie Uhr, Datum und Temperaturbögen, der Hintergrund
-  ist für jeden Drucker und die Druckerauswahl wählbar. Das Bed Mesh lässt sich
+  Text-LCD. Ohne Druck zeigt sie Uhr, Datum und Temperaturbögen, Thema
+  (Standard, Tron, Matrix, Blade Runner, Cyberpunk, Nostromo, LCARS, Synthwave,
+  JARVIS) und Hintergrund sind für jeden Drucker
+  und die Druckerauswahl wählbar. Das Bed Mesh lässt sich
   als Farbkarte anzeigen. Hat der Drucker mehrere Werkzeuge, zeigt sie diese an
-  und kann sie wechseln und parken. Drucker findet sie
+  und kann sie wechseln und parken. Das Bild einer in Moonraker eingetragenen
+  Webcam zeigt sie ebenfalls. Drucker findet sie
   selbst im Netz, das WLAN richtet man im Browser ein. „Objekt abbrechen“, die Wahl zwischen mehreren Mesh-Profilen, das Tempo
   beim Bewegen und die Info-Seite fehlen noch. Die Druckerbefehle (Heizen,
   Homing, Druckstart usw.) sind noch nicht am Drucker getestet.
