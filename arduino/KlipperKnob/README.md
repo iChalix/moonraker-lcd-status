@@ -10,6 +10,8 @@ Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow C
   aktives Mesh (oder eine Meldung per `M117`). Am Rand zeigen zwei Bögen die
   Temperaturen von Hotend (links) und Bett (rechts), voll = `max_temp`
 - Hotend- und Bett-Temperatur (Ist / Ziel)
+- Bei mehr als einem Werkzeug eine Reihe T0, T1, …: grün ist das Werkzeug am
+  Kopf, orange das gerade angeforderte
 - Zustand von WLAN, Moonraker und Klipper
 
 **Menü** (Aufbau wie im LCD-Projekt, zeigt nur, was gerade möglich ist)
@@ -35,8 +37,18 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Bed Mesh › | Anzeigen als Farbkarte (wenn ein Mesh aktiv ist), Kalibrieren, Profil „default“ laden, Mesh löschen, Speichern | ohne Druck, mit `[bed_mesh]` |
 | Lüfter › | Bauteillüfter und jeder `[fan_generic]` in 10-%-Schritten | Klipper bereit |
 | Tempo, Flussrate | M220 / M221 | beim Druck |
+| Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
 | System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Hintergrund | immer |
+
+**Werkzeuge:** Das Display erkennt Werkzeugwechsler an den Makros `T0`, `T1`, …
+und mehrere Extruder an `[extruder1]` usw., höchstens acht. Welches Werkzeug am
+Kopf ist, liest es aus der Variable `active` dieser Makros, sonst aus dem aktiven
+Extruder. Gewechselt wird mit `T0`, `T1`, … oder `ACTIVATE_EXTRUDER`. Bis der
+Drucker den Wechsel meldet, sperrt das Display Homing, Bewegen, Heizen des
+Hotends, Filament und Druckstart; nach drei Minuten ohne Meldung warnt es. Ist der
+Kopf leer, heizt es das Hotend nicht und lädt kein Filament. Beim Laden und
+Entladen über eigene Makros schickt es `TOOL=` mit.
 
 **Hintergrund:** Schwarz, Verlauf, Waben oder Höhenlinien. Beim Drehen erscheint
 die Vorschau, Drücken speichert, langes Drücken verwirft. Das Display merkt sich
@@ -209,7 +221,7 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 - Getestet auf dem Display: Start, WLAN-Einrichtung, Druckerauswahl mit zwei
   Druckern, Menü, Mesh-Karte, Farben und Drehgeber (ESP32-Kern 3.3.13, mit QR-Code).
   Kompiliert auch ohne QR-Code. Noch nicht am Drucker geprüft sind die
-  Befehle selbst (Heizen, Homing, Bewegen, Druckstart, Not-Aus usw.).
+  Befehle selbst (Heizen, Homing, Bewegen, Werkzeugwechsel, Druckstart, Not-Aus usw.).
 
 ## Dateien
 
@@ -221,6 +233,7 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 | `Moonraker.cpp/.h` | WLAN, Moonraker-API und Druckersuche in eigenem Task |
 | `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
 | `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |
+| `Tools.h` | Werkzeuge erkennen und wechseln |
 | `HttpDate.h` | Uhrzeit aus Moonrakers Antwort lesen |
 | `Background.h` | Hintergrundbilder berechnen |
 | `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |

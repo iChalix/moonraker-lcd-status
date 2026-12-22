@@ -47,6 +47,7 @@ Preferences prefs;
 bool mdnsStarted = false;
 bool capsWanted = true;     // Fähigkeiten des Druckers neu lesen
 String fanQuery;            // "&fan_generic%20name=speed" je Lüfter
+String toolQuery;           // Makros T0, T1, ... und weitere Extruder
 
 // Nur die Felder, die das Display braucht. Das hält die Antwort klein.
 const char *STATUS_QUERY =
@@ -54,12 +55,12 @@ const char *STATUS_QUERY =
   "?webhooks=state,state_message"
   "&print_stats=state,filename,print_duration,message"
   "&virtual_sdcard=progress"
-  "&display_status=progress"
+  "&display_status=progress,message"
   "&extruder=temperature,target"
   "&heater_bed=temperature,target"
   "&gcode_move=speed_factor,extrude_factor,homing_origin"
   "&fan=speed"
-  "&toolhead=homed_axes"
+  "&toolhead=homed_axes,extruder"
   "&bed_mesh=profile_name"
   "&z_tilt=applied"
   "&quad_gantry_level=applied";
@@ -190,6 +191,7 @@ void pollServerInfo() {
 void loadCaps() {
   bool zTilt = false, qgl = false, mesh = false, loadM = false, unloadM = false;
   int fans = 0;
+  ToolCaps tools;
   char fanNames[PrinterStatus::MAX_FANS][24] = {};
   {
     HTTPClient http;
@@ -201,6 +203,7 @@ void loadCaps() {
     if (err) return;
     for (const char *o : doc["result"]["objects"].as<JsonArray>()) {
       if (!o) continue;
+      toolObject(tools, o);
       if (!strcmp(o, "z_tilt")) zTilt = true;
       else if (!strcmp(o, "quad_gantry_level")) qgl = true;
       else if (!strcmp(o, "bed_mesh")) mesh = true;
@@ -252,8 +255,27 @@ void loadCaps() {
     fanQuery += "&fan_generic%20" + n + "=speed";
   }
 
+  toolFinish(tools);
+  toolQuery = "";
+  if (tools.count > 1) {
+    char name[24];
+    for (int i = 0; i < tools.count; i++) {
+      if (tools.macros & (1 << i)) {
+        toolMacroName(tools, i, name, sizeof(name));
+        String n = name;
+        n.replace(" ", "%20");
+        toolQuery += "&" + n + "=active";
+      }
+      if (i > 0 && i < tools.extruders) {
+        toolExtruderName(i, name, sizeof(name));
+        toolQuery += String("&") + name + "=temperature,target";
+      }
+    }
+  }
+
   Lock l;
   shared.capsLoaded = true;
+  shared.tools = tools;
   shared.hasZTilt = zTilt;
   shared.hasQgl = qgl;
   shared.hasBedMesh = mesh;
@@ -280,7 +302,7 @@ void syncClock(const String &date) {
 
 void pollStatus() {
   HTTPClient http;
-  String query = String(STATUS_QUERY) + fanQuery;
+  String query = String(STATUS_QUERY) + fanQuery + toolQuery;
   beginRequest(http, query.c_str(), 2500);
   const char *headers[] = {"Date"};
   http.collectHeaders(headers, 1);
@@ -307,8 +329,12 @@ void pollStatus() {
   shared.apiOk = true;
   shared.klippy = parseKlippy(s["webhooks"]["state"] | "ready");
   shared.print = parsePrint(s["print_stats"]["state"] | "standby");
-  shared.hotend = s["extruder"]["temperature"] | 0.0f;
-  shared.hotendTarget = s["extruder"]["target"] | 0.0f;
+  // Bei mehreren Extrudern zählt der aktive
+  const char *ext = s["toolhead"]["extruder"] | "extruder";
+  if (s[ext]["temperature"].isNull()) ext = "extruder";
+  shared.hotend = s[ext]["temperature"] | 0.0f;
+  shared.hotendTarget = s[ext]["target"] | 0.0f;
+  shared.toolActive = toolActive(shared.tools, s);
   shared.bed = s["heater_bed"]["temperature"] | 0.0f;
   shared.bedTarget = s["heater_bed"]["target"] | 0.0f;
   shared.progress = progress;
@@ -331,6 +357,7 @@ void pollStatus() {
                       ? (s["print_stats"]["message"] | "")
                       : (s["webhooks"]["state_message"] | "");
   strlcpy(shared.message, msg, sizeof(shared.message));
+  strlcpy(shared.note, s["display_status"]["message"] | "", sizeof(shared.note));
 }
 
 // Messwerte des aktiven Bed Mesh. Die gespeicherten Profile bleiben draußen,
@@ -747,9 +774,13 @@ void startChooser(bool rescan) {
 void publishHost() {
   capsWanted = true;
   fanQuery = "";
+  toolQuery = "";
   Lock l;
   shared.capsLoaded = false;
   shared.fanCount = 0;
+  shared.tools = ToolCaps();
+  shared.toolActive = TOOL_UNKNOWN;
+  shared.note[0] = '\0';
   shared.hostSet = curHost[0] != '\0';
   strlcpy(shared.host, curHost, sizeof(shared.host));
   shared.port = curPort;

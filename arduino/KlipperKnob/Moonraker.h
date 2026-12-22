@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include "config.h"
 #include "BedMesh.h"
+#include "Tools.h"
 
 // Zustand von Klipper selbst (webhooks.state)
 enum class KlippyState : uint8_t { Offline, Startup, Ready, Shutdown, Error };
@@ -39,6 +40,8 @@ struct PrinterStatus {
   bool zProbe = false;              // Z-Endstop ist die Sonde
   bool zTiltApplied = false, qglApplied = false;
   char meshProfile[24] = "";        // aktives Bed-Mesh-Profil, leer = keins
+  ToolCaps tools;                   // Werkzeugwechsler oder mehrere Extruder
+  int toolActive = TOOL_UNKNOWN;    // Werkzeug am Kopf
   int maxHotend = MAX_HOTEND_TEMP, maxBed = MAX_BED_TEMP;
   int minExtrude = 170;             // min_extrude_temp
   float extrudeChunk = 50;          // max_extrude_only_distance
@@ -48,6 +51,7 @@ struct PrinterStatus {
   float fanSpeeds[MAX_FANS] = {};
   char filename[96] = "";
   char message[96] = "";            // Klipper-Meldung bei Fehlern
+  char note[96] = "";               // Anzeigetext per M117
   char ip[16] = "";
 
   // Letzte Fehlermeldung eines Befehls; errorSeq zählt hoch, wenn eine neue kommt.

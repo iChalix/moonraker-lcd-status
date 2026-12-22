@@ -45,11 +45,12 @@ enum class Act : uint8_t {
   Preheat, HotendTemp, BedTemp, Cooldown,
   ZOffset, ZStep, ZReset, ZSave,
   MeshShow, MeshCalibrate, MeshLoad, MeshClear, MeshSave,
-  Fan, FilLoad, FilUnload, FilTemp
+  Fan, FilLoad, FilUnload, FilTemp,
+  ToolSelect, ToolPark
 };
 
 // Untermenüs wie im LCD-Projekt
-enum class MenuId : uint8_t { Main, Home, Move, Heat, ZOffset, Mesh, Fans, Filament, System,
+enum class MenuId : uint8_t { Main, Home, Move, Heat, ZOffset, Mesh, Fans, Filament, Tools, System,
                                Device };  // Device = System im Startbildschirm, ohne Drucker
 
 struct MenuItem {
@@ -96,6 +97,13 @@ uint32_t lastLiveSend = 0;
 int background = DEFAULT_BACKGROUND;  // Wahl für Drucker oder Startbildschirm
 char backgroundKey[12] = "";
 
+// Laufender Werkzeugwechsel. Moonraker antwortet erst danach, darum
+// verfolgt das Display ihn am aktiven Werkzeug.
+constexpr uint32_t TOOL_CHANGE_MS = 180000;  // mit Homing dauert es am längsten
+bool toolBusy = false;
+int toolWanted = TOOL_UNKNOWN;
+uint32_t toolSince = 0;
+
 // Rückfrage
 Act confirmAct = Act::Back;
 bool confirmYes = false;
@@ -128,6 +136,8 @@ uint32_t lostSince = 0;
 lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser;
 lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sTime, *sHot, *sBed, *sHint;
 lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
+lv_obj_t *sCapHot, *sTool[MAX_TOOLS];
+int sToolCount = -1;                 // zuletzt angeordnete Werkzeuge
 lv_obj_t *mTitle, *mCenter, *mName, *mValue, *mHint;
 int zoomFromX = 0, zoomFromY = 0;   // Startpunkt der Animation: der gewählte Kreis
 int zoomSel = -1;                    // zuletzt animierter Eintrag
@@ -383,10 +393,19 @@ void buildStatus() {
 
   sHot = makeLabel(scrStatus, &lv_font_montserrat_28, -88, 78, 170);
   sBed = makeLabel(scrStatus, &lv_font_montserrat_28, 88, 78, 170);
-  lv_obj_t *capHot = makeLabel(scrStatus, &lv_font_montserrat_16, -88, 112, 170, COL_DIM);
+  sCapHot = makeLabel(scrStatus, &lv_font_montserrat_16, -88, 112, 170, COL_DIM);
   lv_obj_t *capBed = makeLabel(scrStatus, &lv_font_montserrat_16, 88, 112, 170, COL_DIM);
-  lv_label_set_text(capHot, "Hotend C");
+  lv_label_set_text(sCapHot, "Hotend C");
   lv_label_set_text(capBed, "Bett C");
+
+  for (lv_obj_t *&t : sTool) {
+    t = makeLabel(scrStatus, &lv_font_montserrat_16, 0, 40, 40);
+    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(t, col(COL_RING), 0);
+    lv_obj_set_style_radius(t, 12, 0);
+    lv_obj_set_style_pad_ver(t, 3, 0);
+    setHidden(t, true);
+  }
 
   sHint = makeLabel(scrStatus, &lv_font_montserrat_16, 0, 164, 240, COL_DIM);
 
@@ -400,6 +419,41 @@ void buildStatus() {
   sDate = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -18, 300, COL_DIM);
   sInfo = makeLabel(scrStatus, &lv_font_montserrat_18, 0, 24, 330, COL_DIM);
   lv_label_set_long_mode(sInfo, LV_LABEL_LONG_SCROLL_CIRCULAR);
+}
+
+// Hat der Drucker mehrere Werkzeuge, stehen sie als Reihe über den
+// Temperaturen. Grün ist das Werkzeug am Kopf, orange das gerade gewünschte.
+void renderTools() {
+  const int n = isReady() && sessionActive && st.tools.count > 1 ? st.tools.count : 0;
+  char buf[24];
+  if (n != sToolCount) {
+    sToolCount = n;
+    for (int i = 0; i < MAX_TOOLS; i++) {
+      setHidden(sTool[i], i >= n);
+      if (i >= n) continue;
+      snprintf(buf, sizeof(buf), "T%d", i);
+      setText(sTool[i], buf);
+      lv_obj_set_x(sTool[i], (2 * i - n + 1) * 23);
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    const bool on = i == st.toolActive, wanted = toolBusy && i == toolWanted;
+    const lv_color_t bg = col(on ? COL_OK : wanted ? COL_WARN : COL_RING);
+    if (!lv_color_eq(lv_obj_get_style_bg_color(sTool[i], 0), bg)) lv_obj_set_style_bg_color(sTool[i], bg, 0);
+    setTextColor(sTool[i], on || wanted ? COL_BG : COL_DIM);
+  }
+  if (!n || st.toolActive == TOOL_UNKNOWN) strlcpy(buf, "Hotend C", sizeof(buf));
+  else if (st.toolActive == TOOL_NONE) strlcpy(buf, "kein Werkzeug", sizeof(buf));
+  else snprintf(buf, sizeof(buf), "Hotend T%d C", st.toolActive);
+  setText(sCapHot, buf);
+
+  // Mit der Werkzeugreihe rückt der Leerlauf etwas nach oben
+  const int up = n ? 10 : 0;
+  if (lv_obj_get_style_y(sClock, LV_PART_MAIN) != -58 - up) {
+    lv_obj_set_y(sClock, -58 - up);
+    lv_obj_set_y(sDate, -18 - up - up / 4);
+    lv_obj_set_y(sInfo, 24 - 2 * up - up / 2);
+  }
 }
 
 // Bereit und kein Druck: Uhr, Datum, Homing und Mesh, Temperaturen als Bögen
@@ -422,8 +476,8 @@ void renderIdle() {
   setText(sDate, date);
 
   // Eine Meldung vom Drucker (M117) geht vor
-  if (st.message[0]) {
-    strlcpy(buf, st.message, sizeof(buf));
+  if (st.note[0] || st.message[0]) {
+    strlcpy(buf, st.note[0] ? st.note : st.message, sizeof(buf));
   } else {
     char axes[4] = "";
     for (const char *p = st.homedAxes; *p && strlen(axes) < 3; p++) {
@@ -466,8 +520,16 @@ void renderStatus() {
       }
       break;
   }
+  char change[24];
+  if (toolBusy && isReady()) {
+    if (toolWanted == TOOL_NONE) strlcpy(change, "Parkt ...", sizeof(change));
+    else snprintf(change, sizeof(change), "Holt T%d ...", toolWanted);
+    state = change;
+    color = COL_WARN;
+  }
   setText(sState, state);
   setTextColor(sState, color);
+  renderTools();
 
   bool ready = isReady();
   bool job = ready && (st.print == PrintState::Printing || st.print == PrintState::Paused ||
@@ -631,6 +693,7 @@ void buildMain() {
     addItem(Act::Speed, "Tempo");
     addItem(Act::Flow, "Flussrate");
   }
+  if (idle() && st.tools.count > 1) addSub(MenuId::Tools, "Werkzeuge");
   if (idle()) addSub(MenuId::Filament, "Filament");
   addSub(MenuId::System, "System");
   // "Drucker wechseln" gibt es nicht mehr im Menü: langes Drücken auf der Statusanzeige
@@ -718,6 +781,16 @@ void buildFilament() {
   addItem(Act::FilTemp, buf);
 }
 
+void buildTools() {
+  if (!idle()) return;
+  char buf[40];
+  for (int i = 0; i < st.tools.count; i++) {
+    snprintf(buf, sizeof(buf), i == st.toolActive ? "Werkzeug T%d: am Kopf" : "Werkzeug T%d", i);
+    addItem(Act::ToolSelect, buf, i);
+  }
+  if (st.tools.park && st.toolActive != TOOL_NONE) addItem(Act::ToolPark, "Parken");
+}
+
 void addDisplayItems() {
   char buf[40];
   addItem(Act::Brightness, "Helligkeit");
@@ -744,6 +817,7 @@ void buildDevice() {
 }
 
 const char *menuTitle() {
+  static char title[20];
   switch (menuId) {
     case MenuId::Home: return "Homing";
     case MenuId::Move: return "Achsen bewegen";
@@ -751,7 +825,11 @@ const char *menuTitle() {
     case MenuId::ZOffset: return "Z-Offset";
     case MenuId::Mesh: return "Bed Mesh";
     case MenuId::Fans: return "Luefter";
-    case MenuId::Filament: return "Filament";
+    case MenuId::Filament:
+      if (st.tools.count < 2 || st.toolActive < 0) return "Filament";
+      snprintf(title, sizeof(title), "Filament T%d", st.toolActive);
+      return title;
+    case MenuId::Tools: return st.toolActive == TOOL_NONE ? "Kopf ist leer" : "Werkzeuge";
     case MenuId::System:
     case MenuId::Device: return "System";
     default: break;
@@ -773,6 +851,7 @@ void buildMenuItems() {
     case MenuId::Mesh: buildMesh(); break;
     case MenuId::Fans: buildFans(); break;
     case MenuId::Filament: buildFilament(); break;
+    case MenuId::Tools: buildTools(); break;
     case MenuId::System: buildSystem(); break;
     case MenuId::Device: buildDevice(); break;
   }
@@ -811,6 +890,10 @@ const char *menuIcon(const MenuItem &m) {
         case MenuId::Mesh: return LV_SYMBOL_BARS;
         case MenuId::Fans: return ICON_FAN;
         case MenuId::Filament: return LV_SYMBOL_DOWNLOAD;
+        case MenuId::Tools:
+          if (st.toolActive < 0) return "T";
+          snprintf(buf, sizeof(buf), "T%d", st.toolActive);
+          return buf;
         case MenuId::System: return LV_SYMBOL_SETTINGS;
         default: return "?";
       }
@@ -846,6 +929,10 @@ const char *menuIcon(const MenuItem &m) {
     case Act::FilLoad: return LV_SYMBOL_DOWNLOAD;
     case Act::FilUnload: return LV_SYMBOL_UPLOAD;
     case Act::FilTemp: return ICON_THERMO;
+    case Act::ToolSelect:
+      snprintf(buf, sizeof(buf), "T%d", m.arg);
+      return buf;
+    case Act::ToolPark: return "P";
     default: return "?";
   }
 }
@@ -854,7 +941,7 @@ uint32_t menuColor(const MenuItem &m) {
   if (dangerous(m.act)) return COL_ERR;
   if (m.act == Act::Back) return COL_DIM;
   if (m.act == Act::Sub || m.act == Act::Files) return COL_ACCENT;
-  if (m.act == Act::Resume) return COL_OK;
+  if (m.act == Act::Resume || (m.act == Act::ToolSelect && m.arg == st.toolActive)) return COL_OK;
   if (m.act == Act::Pause || m.act == Act::FirmwareRestart || m.act == Act::KlipperRestart ||
       m.act == Act::HostReboot) return COL_WARN;
   return COL_TEXT;
@@ -1190,7 +1277,7 @@ void sendEdit() {
   bool ok = true;
   switch (editAct) {
     case Act::HotendTemp:
-      snprintf(g, sizeof(g), "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=%d", editValue);
+      snprintf(g, sizeof(g), "M104 S%d", editValue);  // gilt für das aktive Werkzeug
       ok = mrGcode(g);
       break;
     case Act::BedTemp:
@@ -1325,6 +1412,23 @@ void runConfirmed() {
     case Act::WifiSetup:
       ok = mrWifiSetup();  // der Einrichtungsbildschirm erscheint von selbst
       toMenu = false;
+      break;
+    case Act::ToolSelect:
+    case Act::ToolPark:
+      toMenu = false;  // die Statusanzeige zeigt den Fortschritt
+      if (toolBusy || !idle()) {  // inzwischen etwas anderes gestartet
+        toast("Gerade nicht moeglich", COL_WARN);
+        break;
+      }
+      buildScript(confirmAct, g, sizeof(g));
+      ok = mrGcode(g);
+      if (ok && st.toolActive != TOOL_UNKNOWN) {
+        toolBusy = true;
+        toolWanted = confirmAct == Act::ToolPark ? TOOL_NONE : confirmNum;
+        toolSince = millis();
+      } else if (ok) {
+        toast("Gesendet", COL_OK, 1500);
+      }
       break;
     default:
       // G-Code mit Rückfrage (Mesh, Z-Offset speichern)
@@ -1798,7 +1902,7 @@ bool buildScript(Act a, char *g, size_t len) {
       return true;
     case Act::Preheat:
       snprintf(g, len,
-               "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=%d\n"
+               "M104 S%d\n"
                "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=%d",
                arg ? PREHEAT_PETG_HOTEND : PREHEAT_PLA_HOTEND,
                arg ? PREHEAT_PETG_BED : PREHEAT_PLA_BED);
@@ -1815,6 +1919,11 @@ bool buildScript(Act a, char *g, size_t len) {
       if (load ? st.hasLoadMacro : st.hasUnloadMacro) {
         snprintf(g, len, "M109 S%d\n%s TEMP=%d", filamentTemp,
                  load ? "LOAD_FILAMENT" : "UNLOAD_FILAMENT", filamentTemp);
+        if (st.tools.count > 1 && st.toolActive >= 0) {  // manche Makros verlangen es
+          char tool[12];
+          snprintf(tool, sizeof(tool), " TOOL=%d", st.toolActive);
+          strlcat(g, tool, len);
+        }
         return true;
       }
       snprintf(g, len, "SAVE_GCODE_STATE NAME=knob_fil\nM109 S%d\nM83", filamentTemp);
@@ -1828,15 +1937,38 @@ bool buildScript(Act a, char *g, size_t len) {
       strlcat(g, "\nRESTORE_GCODE_STATE NAME=knob_fil", len);
       return true;
     }
+    case Act::ToolSelect: toolSelectCommand(st.tools, arg, g, len); return true;
+    case Act::ToolPark: strlcpy(g, "PARK_TOOL", len); return true;
     default:
       return false;
   }
+}
+
+// Während eines Wechsels keine weiteren Befehle an den Kopf, und ohne
+// Werkzeug gibt es nichts zu heizen.
+bool toolBlocks(Act a) {
+  switch (a) {
+    case Act::Home: case Act::ZTilt: case Act::Qgl: case Act::JogX: case Act::JogY: case Act::JogZ:
+    case Act::MotorsOff: case Act::MeshCalibrate: case Act::Files: case Act::ToolSelect: case Act::ToolPark:
+      if (!toolBusy) return false;
+      break;
+    case Act::Preheat: case Act::HotendTemp: case Act::FilLoad: case Act::FilUnload:
+      if (toolBusy) break;
+      if (st.tools.count < 2 || st.toolActive != TOOL_NONE) return false;
+      toast("Kein Werkzeug am Kopf", COL_WARN);
+      return true;
+    default:
+      return false;
+  }
+  toast("Werkzeugwechsel laeuft", COL_WARN);
+  return true;
 }
 
 void runAction(const MenuItem &item) {
   Act a = item.act;
   char g[160];
   confirmNum = item.arg;
+  if (toolBlocks(a)) return;
   switch (a) {
     case Act::Back: menuUp(); return;
     case Act::Sub: enterSub((MenuId)item.arg); return;
@@ -1876,6 +2008,20 @@ void runAction(const MenuItem &item) {
     case Act::ZSave:
       askConfirm(Act::ZSave, "Z-Offset speichern?", "SAVE_CONFIG:\nKlipper startet neu", "", item.arg);
       return;
+    case Act::ToolSelect:
+    case Act::ToolPark: {
+      if (a == Act::ToolSelect && item.arg == st.toolActive) {
+        toast("Ist schon am Kopf", COL_OK, 1500);
+        return;
+      }
+      char title[24], text[96];
+      if (a == Act::ToolPark) strlcpy(title, "Parken?", sizeof(title));
+      else snprintf(title, sizeof(title), "Zu T%d wechseln?", item.arg);
+      snprintf(text, sizeof(text), "%s%s", "Der Druckkopf faehrt.",
+               st.tools.macros && !allHomed() ? "\nVorher ggf. Homing." : "");
+      askConfirm(a, title, text, "", item.arg);
+      return;
+    }
     case Act::MeshShow: showMesh(); return;
     case Act::MeshCalibrate:
       askConfirm(Act::MeshCalibrate, "Mesh kalibrieren?", "Das Bett wird vermessen.", "", item.arg);
@@ -2088,8 +2234,23 @@ void uiUpdate(const PrinterStatus &status) {
   haveStatus = true;
 
   if (first) lastErrorSeq = st.errorSeq;
+  if (toolBusy) {
+    char msg[40];
+    if (!isReady() || !sessionActive) {
+      toolBusy = false;
+    } else if (st.toolActive == toolWanted) {
+      toolBusy = false;
+      if (toolWanted == TOOL_NONE) strlcpy(msg, "Werkzeug geparkt", sizeof(msg));
+      else snprintf(msg, sizeof(msg), "T%d ist am Kopf", toolWanted);
+      toast(msg, COL_OK);
+    } else if (millis() - toolSince > TOOL_CHANGE_MS) {
+      toolBusy = false;
+      toast("Wechsel nicht bestaetigt:\nKopf pruefen", COL_ERR, 6000);
+    }
+  }
   if (st.errorSeq != lastErrorSeq) {
     lastErrorSeq = st.errorSeq;
+    toolBusy = false;  // z. B. vom Makro abgelehnt
     toast(st.lastError, COL_ERR, 4000);
   }
 
