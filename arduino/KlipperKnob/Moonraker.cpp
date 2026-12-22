@@ -19,7 +19,7 @@
 namespace {
 
 enum class CmdType : uint8_t {
-  Gcode, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart, StartPrint, ListFiles,
+  Gcode, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart, StartPrint, ListFiles, LoadMesh,
   Chooser, SelectPrinter, WifiSetup, Post
 };
 
@@ -33,6 +33,8 @@ QueueHandle_t queue = nullptr;
 SemaphoreHandle_t mutex = nullptr;
 PrinterStatus shared;
 FileList sharedFiles;
+BedMesh sharedMesh;
+BedMesh meshBuf;            // nur im Netzwerk-Task, für den Stack zu groß
 Discovery sharedDisc;
 
 // Gewählter Drucker. Nur der Netzwerk-Task liest und schreibt diese Werte.
@@ -314,6 +316,31 @@ void pollStatus() {
                       ? (s["print_stats"]["message"] | "")
                       : (s["webhooks"]["state_message"] | "");
   strlcpy(shared.message, msg, sizeof(shared.message));
+}
+
+// Messwerte des aktiven Bed Mesh. Die gespeicherten Profile bleiben draußen,
+// sie würden die Antwort nur vergrößern.
+void fetchMesh() {
+  meshBuf.ok = false;
+  HTTPClient http;
+  beginRequest(http, "/printer/objects/query?bed_mesh=profile_name,mesh_min,mesh_max,probed_matrix,mesh_matrix", 6000);
+  http.useHTTP10(true);
+  int code = http.GET();
+  if (code == 200) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getStream())) {
+      meshBuf.ok = meshFromJson(doc["result"]["status"]["bed_mesh"], meshBuf);
+    } else {
+      setError("Mesh nicht lesbar");
+    }
+  } else {
+    reportHttpError(http, code, "Mesh");
+  }
+  http.end();
+
+  Lock l;
+  meshBuf.seq = sharedMesh.seq + 1;
+  sharedMesh = meshBuf;
 }
 
 void fetchFiles() {
@@ -753,6 +780,9 @@ void execute(const Command &c) {
     case CmdType::ListFiles:
       fetchFiles();
       break;
+    case CmdType::LoadMesh:
+      fetchMesh();
+      break;
     case CmdType::Chooser:
       startChooser(c.port != 0);
       break;
@@ -914,6 +944,11 @@ PrinterStatus moonrakerStatus() {
   return shared;
 }
 
+void moonrakerMesh(BedMesh &out) {
+  Lock l;
+  out = sharedMesh;
+}
+
 void moonrakerFiles(FileList &out) {
   Lock l;
   out = sharedFiles;
@@ -927,6 +962,7 @@ bool mrEmergencyStop() { return enqueue(CmdType::EmergencyStop); }
 bool mrFirmwareRestart() { return enqueue(CmdType::FirmwareRestart); }
 bool mrStartPrint(const char *path) { return enqueue(CmdType::StartPrint, path); }
 bool mrRequestFiles() { return enqueue(CmdType::ListFiles); }
+bool mrRequestMesh() { return enqueue(CmdType::LoadMesh); }
 
 bool mrChooser(bool rescan) {
   {

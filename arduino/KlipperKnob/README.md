@@ -29,11 +29,17 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Achsen bewegen › | X, Y, Z live bewegen (nach dem Homing), Schritt 0,1/1/10 mm, Motoren aus | ohne Druck |
 | Heizen › | PLA/PETG (ohne Druck), Hotend und Bett einstellen (bis `max_temp`), Abkühlen | Klipper bereit |
 | Z-Offset › | Babystepping live, Schritt 0,005–0,1 mm, Zurücksetzen, Speichern (`Z_OFFSET_APPLY_PROBE`/`_ENDSTOP` + `SAVE_CONFIG`, mit Rückfrage, ohne Druck) | Klipper bereit |
-| Bed Mesh › | Kalibrieren, Profil „default“ laden, Mesh löschen, Speichern | ohne Druck, mit `[bed_mesh]` |
+| Bed Mesh › | Anzeigen als Farbkarte (wenn ein Mesh aktiv ist), Kalibrieren, Profil „default“ laden, Mesh löschen, Speichern | ohne Druck, mit `[bed_mesh]` |
 | Lüfter › | Bauteillüfter und jeder `[fan_generic]` in 10-%-Schritten | Klipper bereit |
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
 | System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit | immer |
+
+**Bed Mesh anzeigen:** Die Karte zeigt die Messwerte von oben, vorne ist unten.
+Blau ist tief, Rot ist hoch, die beiden Ringe markieren den tiefsten und den
+höchsten Punkt. Darunter stehen beide Werte und die Spanne in mm. Liegt alles
+innerhalb von 0,1 mm, bleiben die Farben blass um Grün herum. Klick oder langes
+Drücken führt zurück ins Menü.
 
 Was der Drucker kann (Z-Tilt, Mesh, Lüfter, Makros, Sonde, Temperaturgrenzen),
 liest das Display beim Verbinden aus Klipper. Noch nicht übernommen aus dem
@@ -187,7 +193,7 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 - **Farben:** Rot und Blau sind in `Board21.h` gegenüber Elecrows Beispiel
   getauscht, sonst erscheint Rot als Blau und Blau als Orange.
 - Getestet auf dem Display: Start, WLAN-Einrichtung, Druckerauswahl mit zwei
-  Druckern, Menü, Farben und Drehgeber (ESP32-Kern 3.3.13, mit QR-Code).
+  Druckern, Menü, Mesh-Karte, Farben und Drehgeber (ESP32-Kern 3.3.13, mit QR-Code).
   Kompiliert auch ohne QR-Code. Noch nicht am Drucker geprüft sind die
   Befehle selbst (Heizen, Homing, Bewegen, Druckstart, Not-Aus usw.).
 
@@ -201,4 +207,5 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 | `Moonraker.cpp/.h` | WLAN, Moonraker-API und Druckersuche in eigenem Task |
 | `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
 | `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |
+| `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |
 | `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |

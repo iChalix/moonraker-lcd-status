@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "config.h"
+#include "BedMesh.h"
 
 // Zustand von Klipper selbst (webhooks.state)
 enum class KlippyState : uint8_t { Offline, Startup, Ready, Shutdown, Error };
@@ -92,6 +93,7 @@ void moonrakerBegin();
 // Threadsichere Kopien des letzten Stands.
 PrinterStatus moonrakerStatus();
 void moonrakerFiles(FileList &out);
+void moonrakerMesh(BedMesh &out);
 
 // Befehle landen in einer Warteschlange und werden im Hintergrund gesendet.
 // Rückgabe false = Warteschlange voll.
@@ -103,6 +105,7 @@ bool mrEmergencyStop();
 bool mrFirmwareRestart();
 bool mrStartPrint(const char *path);
 bool mrRequestFiles();
+bool mrRequestMesh();   // Ergebnis über moonrakerMesh, seq zählt dann hoch
 
 // Druckerauswahl öffnen: Der Netzwerk-Task sucht dann laufend und
 // aktualisiert den Zustand aller Drucker. rescan = Netz neu durchsuchen.

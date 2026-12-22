@@ -34,7 +34,7 @@ lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
 // ---------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------
-enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup };
+enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh };
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
@@ -42,7 +42,7 @@ enum class Act : uint8_t {
   Home, ZTilt, Qgl, JogX, JogY, JogZ, MoveStep, MotorsOff,
   Preheat, HotendTemp, BedTemp, Cooldown,
   ZOffset, ZStep, ZReset, ZSave,
-  MeshCalibrate, MeshLoad, MeshClear, MeshSave,
+  MeshShow, MeshCalibrate, MeshLoad, MeshClear, MeshSave,
   Fan, FilLoad, FilUnload, FilTemp
 };
 
@@ -534,6 +534,7 @@ void buildZOffset() {
 void buildMesh() {
   if (!idle()) return;
   char buf[40];
+  if (st.meshProfile[0]) addItem(Act::MeshShow, "Anzeigen");
   addItem(Act::MeshCalibrate, "Kalibrieren");
   snprintf(buf, sizeof(buf), "Profil laden: default%s", strcmp(st.meshProfile, "default") ? "" : " *");
   addItem(Act::MeshLoad, buf);
@@ -664,6 +665,7 @@ const char *menuIcon(const MenuItem &m) {
     case Act::ZReset: return "0";
     case Act::ZSave:
     case Act::MeshSave: return LV_SYMBOL_SAVE;
+    case Act::MeshShow: return LV_SYMBOL_IMAGE;
     case Act::MeshCalibrate: return LV_SYMBOL_BARS;
     case Act::MeshLoad: return LV_SYMBOL_UPLOAD;
     case Act::MeshClear: return LV_SYMBOL_TRASH;
@@ -1483,6 +1485,81 @@ void showSetup() {
 // ---------------------------------------------------------------
 // Menüaktionen
 // ---------------------------------------------------------------
+// ---------------------------------------------------------------
+// Bed Mesh als Farbkarte
+// ---------------------------------------------------------------
+constexpr int MESH_PX = 290;        // die Ecken bleiben damit im runden Display
+BedMesh mesh;
+bool meshWaiting = false;
+uint32_t meshSeqAtRequest = 0;
+uint16_t *meshPx = nullptr;         // im PSRAM, beim ersten Anzeigen angelegt
+lv_image_dsc_t meshImg = {};
+lv_obj_t *scrMesh, *bTitle, *bImg, *bInfo, *bLow, *bHigh, *bSpan;
+
+void buildMeshScreen() {
+  scrMesh = makeScreen();
+  bImg = lv_image_create(scrMesh);
+  lv_obj_center(bImg);
+  bTitle = makeLabel(scrMesh, &lv_font_montserrat_20, 0, -196, 220);
+  lv_label_set_long_mode(bTitle, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(bTitle, 24);
+  bInfo = makeLabel(scrMesh, &lv_font_montserrat_22, 0, 0, 320, COL_DIM);
+  // die Farben der Werte sind zugleich die Legende der Karte
+  bLow = makeLabel(scrMesh, &lv_font_montserrat_18, -66, 164, 120, 0x4D8DFF);
+  bHigh = makeLabel(scrMesh, &lv_font_montserrat_18, 66, 164, 120, COL_ERR);
+  bSpan = makeLabel(scrMesh, &lv_font_montserrat_18, 0, 192, 200);
+}
+
+void renderMesh() {
+  bool show = !meshWaiting && mesh.ok;
+  if (show && !meshPx) {
+    meshPx = (uint16_t *)heap_caps_malloc(MESH_PX * MESH_PX * 2, MALLOC_CAP_SPIRAM);
+  }
+  if (!meshPx) show = false;
+  for (lv_obj_t *o : {bImg, bLow, bHigh, bSpan}) setHidden(o, !show);
+  setHidden(bInfo, show);
+  if (!show) {
+    setText(bTitle, "Bed Mesh");
+    setText(bInfo, meshWaiting ? "Lade Mesh ..." : mesh.ok ? "Zu wenig Speicher" : "Kein Mesh aktiv");
+    return;
+  }
+
+  int w, h;
+  meshImageSize(mesh, MESH_PX, w, h);
+  meshDraw(mesh, meshPx, w, h);
+  meshImg.header.magic = LV_IMAGE_HEADER_MAGIC;
+  meshImg.header.cf = LV_COLOR_FORMAT_RGB565;
+  meshImg.header.w = w;
+  meshImg.header.h = h;
+  meshImg.header.stride = w * 2;
+  meshImg.data_size = w * h * 2;
+  meshImg.data = (const uint8_t *)meshPx;
+  lv_image_set_src(bImg, &meshImg);
+  lv_obj_center(bImg);
+  lv_obj_invalidate(bImg);
+
+  char buf[48];
+  setText(bTitle, mesh.profile[0] ? mesh.profile : "Bed Mesh");
+  snprintf(buf, sizeof(buf), "%+.3f", mesh.lo);
+  setText(bLow, buf);
+  snprintf(buf, sizeof(buf), "%+.3f", mesh.hi);
+  setText(bHigh, buf);
+  snprintf(buf, sizeof(buf), "Spanne %.3f mm", mesh.hi - mesh.lo);
+  setText(bSpan, buf);
+}
+
+void showMesh() {
+  moonrakerMesh(mesh);
+  meshSeqAtRequest = mesh.seq;
+  if (!mrRequestMesh()) {
+    queueFullToast();
+    return;
+  }
+  meshWaiting = true;
+  renderMesh();
+  loadScreen(scrMesh, View::Mesh);
+}
+
 void sendSimple(const char *gcode, const char *msg) {
   if (mrGcode(gcode)) toast(msg, COL_OK);
   else queueFullToast();
@@ -1603,6 +1680,7 @@ void runAction(const MenuItem &item) {
     case Act::ZSave:
       askConfirm(Act::ZSave, "Z-Offset speichern?", "SAVE_CONFIG:\nKlipper startet neu", "", item.arg);
       return;
+    case Act::MeshShow: showMesh(); return;
     case Act::MeshCalibrate:
       askConfirm(Act::MeshCalibrate, "Mesh kalibrieren?", "Das Bett wird vermessen.", "", item.arg);
       return;
@@ -1648,6 +1726,7 @@ void uiBegin() {
   buildEditScreen();
   buildConfirmScreen();
   buildFilesScreen();
+  buildMeshScreen();
   buildChooserScreen();
   buildSetupScreen();
 
@@ -1679,6 +1758,8 @@ bool wakeOnly() {
 void uiRotate(int detents) {
   if (wakeOnly()) return;
   switch (view) {
+    case View::Mesh:
+      break;
     case View::Status:
       if (sessionActive && st.apiOk) showMenu(false);
       else if (st.wifiOk) showChooser(false);
@@ -1715,6 +1796,9 @@ void uiRotate(int detents) {
 void uiPress() {
   if (wakeOnly()) return;
   switch (view) {
+    case View::Mesh:
+      showMenu(true);
+      break;
     case View::Status:
       if (!st.wifiOk) {
         askConfirm(Act::WifiSetup, "WLAN einrichten?",
@@ -1757,6 +1841,9 @@ void uiPress() {
 void uiLongPress() {
   if (wakeOnly()) return;
   switch (view) {
+    case View::Mesh:
+      showMenu(true);
+      break;
     case View::Status:
       // wie im LCD-Projekt: zurück zur Druckerauswahl
       if (st.wifiOk) showChooser(false);
@@ -1856,6 +1943,16 @@ void uiUpdate(const PrinterStatus &status) {
         if (files.seq != filesSeqAtRequest && !files.loading) {
           filesWaiting = false;
           renderFiles();
+        }
+      }
+      break;
+    case View::Mesh:
+      if (meshWaiting) {
+        moonrakerMesh(mesh);
+        if (mesh.seq != meshSeqAtRequest) {
+          meshWaiting = false;
+          lastInputAt = millis();
+          renderMesh();
         }
       }
       break;
