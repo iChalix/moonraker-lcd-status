@@ -3,6 +3,7 @@
 // nie auf das Netzwerk warten muss.
 
 #include "Moonraker.h"
+#include "Layers.h"
 #include "WifiSetup.h"
 #include "config.h"
 #include "HttpDate.h"
@@ -49,18 +50,21 @@ bool capsWanted = true;     // Fähigkeiten des Druckers neu lesen
 String fanQuery;            // "&fan_generic%20name=speed" je Lüfter
 uint32_t cameraAt = 0;      // Webcam zuletzt abgefragt, 0 = noch nie
 String toolQuery;           // Makros T0, T1, ... und weitere Extruder
+LayerMeta fileMeta;         // Schichtdaten der Druckdatei
+String fileMetaFor;         // zu dieser Datei gehören sie
+bool fileMetaWanted = false;
 
 // Nur die Felder, die das Display braucht. Das hält die Antwort klein.
 const char *STATUS_QUERY =
   "/printer/objects/query"
   "?webhooks=state,state_message"
-  "&print_stats=state,filename,print_duration,message"
+  "&print_stats=state,filename,print_duration,message,info"
   "&idle_timeout=state"
   "&virtual_sdcard=progress"
   "&display_status=progress,message"
   "&extruder=temperature,target"
   "&heater_bed=temperature,target"
-  "&gcode_move=speed_factor,extrude_factor,homing_origin"
+  "&gcode_move=speed_factor,extrude_factor,homing_origin,gcode_position"
   "&fan=speed"
   "&toolhead=homed_axes,extruder"
   "&bed_mesh=profile_name"
@@ -343,6 +347,14 @@ void pollStatus() {
   shared.bedTarget = s["heater_bed"]["target"] | 0.0f;
   shared.progress = progress;
   shared.printDuration = s["print_stats"]["print_duration"] | 0.0f;
+  const char *file = s["print_stats"]["filename"] | "";
+  if (fileMetaFor != file) {
+    fileMetaFor = file;
+    fileMeta = LayerMeta();
+    fileMetaWanted = file[0] != '\0';
+  }
+  if (!layersFrom(s, fileMeta, shared.layer, shared.layerTotal)) shared.layer = shared.layerTotal = 0;
+  else if (!s["print_stats"]["info"]["current_layer"].isNull()) fileMetaWanted = false;  // Klipper weiß es selbst
   shared.speedFactor = s["gcode_move"]["speed_factor"] | 1.0f;
   shared.extrudeFactor = s["gcode_move"]["extrude_factor"] | 1.0f;
   shared.zOffset = s["gcode_move"]["homing_origin"][2] | 0.0f;
@@ -362,6 +374,33 @@ void pollStatus() {
                       : (s["webhooks"]["state_message"] | "");
   strlcpy(shared.message, msg, sizeof(shared.message));
   strlcpy(shared.note, s["display_status"]["message"] | "", sizeof(shared.note));
+}
+
+// Schichtdaten der Druckdatei, falls Klipper die Schicht nicht selbst kennt
+void loadFileMeta() {
+  static const char *HEX_DIGITS = "0123456789ABCDEF";
+  String url = "/server/files/metadata?filename=";
+  for (const char *p = fileMetaFor.c_str(); *p; p++) {
+    if (isalnum((unsigned char)*p) || strchr("-_./", *p)) {
+      url += *p;
+    } else {
+      url += '%';
+      url += HEX_DIGITS[(uint8_t)*p >> 4];
+      url += HEX_DIGITS[(uint8_t)*p & 15];
+    }
+  }
+  HTTPClient http;
+  beginRequest(http, url.c_str(), 2500);
+  http.useHTTP10(true);
+  const int code = http.GET();
+  if (code == 200) {
+    JsonDocument filter;
+    for (const char *k : {"layer_height", "first_layer_height", "object_height", "layer_count"}) filter["result"][k] = true;
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) fileMeta = layerMeta(doc["result"]);
+  }
+  http.end();
+  if (code > 0) fileMetaWanted = false;   // bei einem Aussetzer später erneut versuchen
 }
 
 // Erste eingeschaltete Webcam mit Einzelbild. Geht auch ohne Klipper und wird
@@ -819,6 +858,9 @@ void publishHost() {
   shared.note[0] = '\0';
   shared.camera = CameraConfig();
   cameraAt = 0;
+  fileMetaFor = "";
+  fileMeta = LayerMeta();
+  fileMetaWanted = false;
   shared.hostSet = curHost[0] != '\0';
   strlcpy(shared.host, curHost, sizeof(shared.host));
   shared.port = curPort;
@@ -987,6 +1029,7 @@ void netTask(void *) {
       }
       if (!ready) capsWanted = true;        // nach einem Neustart von Klipper neu lesen
       else if (capsWanted) loadCaps();
+      else if (fileMetaWanted) loadFileMeta();
       if (online && (!cameraAt || millis() - cameraAt > 30000)) loadCamera();
       lastPoll = millis();
       pollSoon = false;

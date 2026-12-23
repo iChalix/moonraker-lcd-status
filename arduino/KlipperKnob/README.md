@@ -5,7 +5,7 @@ Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow C
 ## Was es kann
 
 **Statusanzeige**
-- Beim Druck: Fortschrittsring am Displayrand, Prozent, Dateiname, Restzeit
+- Beim Druck: Fortschrittsring am Displayrand, Prozent, Dateiname, Schicht, Restzeit
 - Ohne Druck: Name des Druckers, Uhrzeit und Datum, referenzierte Achsen und
   aktives Mesh (oder eine Meldung per `M117`). Am Rand zeigen zwei Bögen die
   Temperaturen von Hotend (links) und Bett (rechts), voll = `max_temp`
@@ -83,7 +83,8 @@ der Hintergrund darum manchmal etwas später.
 **System → Bild drehen** ausgleichen. Zuerst in 90°-Schritten drehen, nach dem ersten
 Druck in 1°-Schritten fein ausrichten, der zweite Druck speichert. Langes Drücken
 verwirft. Die Einstellung gilt für das ganze Display. Bei 0, 90, 180 und 270° bleibt das Bild pixelgenau, bei
-allen anderen Winkeln werden Pixel gemischt und die Schrift wird etwas weicher.
+allen anderen Winkeln werden Pixel gemischt. Am Display ist dabei kein Unterschied zu
+sehen, auch das Tempo passt.
 
 **Bed Mesh anzeigen:** Die Karte zeigt die Messwerte von oben, vorne ist unten.
 Blau ist tief, Rot ist hoch, die beiden Ringe markieren den tiefsten und den
@@ -288,6 +289,9 @@ schreibt alle Dateien neu.
   auf dem Display „Luefter“ und „C“.
 - Die Uhrzeit kommt von Moonraker, also vom Pi. Das Display braucht dafür
   keinen Internetzugang.
+- Beim Druck steht die aktuelle Schicht in der Statusanzeige. Sie kommt von Klipper
+  (`SET_PRINT_STATS_INFO` im Startcode des Slicers). Fehlt das, berechnet das Display
+  sie aus den Dateidaten und der Höhe; ist beides unbekannt, fehlt die Zeile.
 - Die Restzeit wird aus Fortschritt und bisheriger Druckzeit geschätzt.
   Am Anfang eines Drucks schwankt sie stark.
 - Das Display ist ein Bediengerät, keine Sicherheitseinrichtung. Der echte
@@ -322,5 +326,6 @@ schreibt alle Dateien neu.
 | `Themes.h` | Themen: Farben, Formen, Hintergrund |
 | `Background.h` | Hintergrundbilder berechnen |
 | `Leds.h` | Gehäuselicht: Farbe, Strombegrenzung, Übergänge |
+| `Layers.h` | Aktuelle Schicht bestimmen |
 | `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |
 | `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |

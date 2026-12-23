@@ -141,7 +141,7 @@ uint32_t lostSince = 0;
 
 // Widgets
 lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera;
-lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sTime, *sHot, *sBed, *sHint;
+lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sLayer, *sTime, *sHot, *sBed, *sHint;
 lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
 lv_obj_t *sCapHot, *sTool[MAX_TOOLS];
 int sToolCount = -1;                 // zuletzt angeordnete Werkzeuge
@@ -517,6 +517,8 @@ void buildStatus() {
   sBig = makeLabel(scrStatus, &lv_font_montserrat_48, 0, -88, 300);
   sFile = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -32, 330, COL_DIM);
   lv_label_set_long_mode(sFile, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  sLayer = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -20, 330);
+  setHidden(sLayer, true);
   sTime = makeLabel(scrStatus, &lv_font_montserrat_22, 0, 8, 330);
 
   sHot = makeLabel(scrStatus, &lv_font_montserrat_28, -88, 78, 170);
@@ -709,6 +711,19 @@ void renderStatus() {
     formatDuration(buf, sizeof(buf), "Dauer", st.printDuration);
   }
   setText(sTime, buf);
+
+  // Ist die Schicht bekannt, rücken die Zeilen darüber zusammen
+  const bool layers = ready && st.layerTotal > 0 && (st.print == PrintState::Printing || st.print == PrintState::Paused);
+  if (layers) {
+    snprintf(buf, sizeof(buf), "Schicht %d / %d", st.layer, st.layerTotal);
+    setText(sLayer, buf);
+  }
+  setHidden(sLayer, !layers);
+  const int fileY = layers ? -48 : -32;
+  if (lv_obj_get_style_y(sFile, LV_PART_MAIN) != fileY) {
+    lv_obj_set_y(sFile, fileY);
+    lv_obj_set_y(sBig, layers ? -96 : -88);
+  }
 
   if (ready) {
     if (idleView && st.hotendTarget <= 0) snprintf(buf, sizeof(buf), "%.0f", st.hotend);
