@@ -33,6 +33,8 @@ struct Command {
   char arg[160];
 };
 
+constexpr uint32_t PI_STATS_MS = 5000;
+
 QueueHandle_t queue = nullptr;
 SemaphoreHandle_t mutex = nullptr;
 PrinterStatus shared;
@@ -48,6 +50,7 @@ Preferences prefs;
 bool mdnsStarted = false;
 bool capsWanted = true;     // Fähigkeiten des Druckers neu lesen
 String fanQuery;            // "&fan_generic%20name=speed" je Lüfter
+uint32_t piAt = 0;          // Werte des Raspberry Pi zuletzt abgefragt, 0 = noch nie
 uint32_t cameraAt = 0;      // Webcam zuletzt abgefragt, 0 = noch nie
 String toolQuery;           // Makros T0, T1, ... und weitere Extruder
 LayerMeta fileMeta;         // Schichtdaten und Druckzeit der Druckdatei
@@ -402,6 +405,31 @@ void loadFileMeta() {
   }
   http.end();
   if (code > 0) fileMetaWanted = false;   // bei einem Aussetzer später erneut versuchen
+}
+
+// Temperatur, Auslastung, Speicher und Spannung des Raspberry Pi. Geht auch ohne Klipper.
+void loadPiStats() {
+  piAt = millis() | 1;
+  HTTPClient http;
+  beginRequest(http, "/machine/proc_stats", 2500);
+  http.useHTTP10(true);
+  const int code = http.GET();
+  PiStats pi;
+  bool ok = code == 404;   // kennt dieser Moonraker nicht: unbekannt
+  if (code == 200) {
+    JsonDocument filter;
+    for (const char *k : {"cpu_temp", "throttled_state", "system_memory"}) filter["result"][k] = true;
+    filter["result"]["system_cpu_usage"]["cpu"] = true;
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) {
+      pi = piStats(doc["result"]);
+      ok = true;
+    }
+  }
+  http.end();
+  if (!ok) return;         // Aussetzer: die Werte behalten
+  Lock l;
+  shared.pi = pi;
 }
 
 // Erste eingeschaltete Webcam mit Einzelbild. Geht auch ohne Klipper und wird
@@ -859,6 +887,8 @@ void publishHost() {
   shared.note[0] = '\0';
   shared.camera = CameraConfig();
   cameraAt = 0;
+  shared.pi = PiStats();
+  piAt = 0;
   fileMetaFor = "";
   fileMeta = LayerMeta();
   fileMetaWanted = false;
@@ -1031,6 +1061,7 @@ void netTask(void *) {
       if (!ready) capsWanted = true;        // nach einem Neustart von Klipper neu lesen
       else if (capsWanted) loadCaps();
       else if (fileMetaWanted) loadFileMeta();
+      if (online && (!piAt || millis() - piAt > PI_STATS_MS)) loadPiStats();
       if (online && (!cameraAt || millis() - cameraAt > 30000)) loadCamera();
       lastPoll = millis();
       pollSoon = false;

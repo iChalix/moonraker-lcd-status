@@ -6,6 +6,8 @@ Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow C
 
 **Statusanzeige**
 - Beim Druck: Fortschrittsring am Displayrand, Prozent, Dateiname, Schicht, Laufzeit, Restzeit, Uhrzeit und Datum des Druckendes
+- Oben neben dem WLAN-Symbol: Temperatur und Auslastung des Raspberry Pi, ab 70 °C
+  gelb, ab 80 °C rot (dann drosselt er sich)
 - Ohne Druck: Name des Druckers, Uhrzeit und Datum, referenzierte Achsen und
   aktives Mesh (oder eine Meldung per `M117`). Am Rand zeigen zwei Bögen die
   Temperaturen von Hotend (links) und Bett (rechts), voll = `max_temp`
@@ -40,7 +42,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
-| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Gehäuselicht, Thema, Hintergrund, Bild drehen | immer |
+| System › | Raspberry Pi (Temperatur, Auslastung, Speicher, Spannung), Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Gehäuselicht, Thema, Hintergrund, Bild drehen | immer |
 
 **Werkzeuge:** Das Display erkennt Werkzeugwechsler an den Makros `T0`, `T1`, …
 und mehrere Extruder an `[extruder1]` usw., höchstens acht. Welches Werkzeug am
@@ -289,6 +291,8 @@ schreibt alle Dateien neu.
   auf dem Display „Luefter“ und „C“.
 - Die Uhrzeit kommt von Moonraker, also vom Pi. Das Display braucht dafür
   keinen Internetzugang.
+- Die Werte des Raspberry Pi kommen alle 5 Sekunden von Moonraker. Was Moonraker nicht
+  liefert, bleibt weg, zum Beispiel die Spannung, wenn es `vcgencmd` nicht nutzen kann.
 - Beim Druck steht die aktuelle Schicht in der Statusanzeige. Sie kommt von Klipper
   (`SET_PRINT_STATS_INFO` im Startcode des Slicers). Fehlt das, berechnet das Display
   sie aus den Dateidaten und der Höhe; ist beides unbekannt, fehlt die Zeile.
@@ -329,5 +333,6 @@ schreibt alle Dateien neu.
 | `Background.h` | Hintergrundbilder berechnen |
 | `Leds.h` | Gehäuselicht: Farbe, Strombegrenzung, Übergänge |
 | `Layers.h` | Aktuelle Schicht bestimmen |
+| `PiStats.h` | Temperatur, Auslastung, Speicher und Spannung des Raspberry Pi |
 | `BedMesh.h` | Bed Mesh lesen und als Farbkarte zeichnen |
 | `Icons.h` | Sonne, Ventilator und Thermometer als Grafik (die Schrift hat diese Symbole nicht) |

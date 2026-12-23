@@ -39,7 +39,7 @@ lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
 // ---------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------
-enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh, Camera };
+enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh, Camera, Pi };
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
@@ -49,7 +49,7 @@ enum class Act : uint8_t {
   ZOffset, ZStep, ZReset, ZSave,
   MeshShow, MeshCalibrate, MeshLoad, MeshClear, MeshSave,
   Fan, FilLoad, FilUnload, FilTemp,
-  ToolSelect, ToolPark, Camera
+  ToolSelect, ToolPark, Camera, PiInfo
 };
 
 // Untermenüs wie im LCD-Projekt
@@ -140,8 +140,8 @@ char sessionName[32] = "";
 uint32_t lostSince = 0;
 
 // Widgets
-lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera;
-lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sLayer, *sTime, *sHot, *sBed, *sHint, *sEnd, *sEndDate;
+lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera, *scrPi;
+lv_obj_t *sRing, *sNet, *sPi, *sState, *sBig, *sFile, *sLayer, *sTime, *sHot, *sBed, *sHint, *sEnd, *sEndDate;
 lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
 lv_obj_t *sCapHot, *sTool[MAX_TOOLS];
 int sToolCount = -1;                 // zuletzt angeordnete Werkzeuge
@@ -424,7 +424,7 @@ void updateBackground() {
   if (bgShown == bgWanted || (bgWanted != BG_BLACK && !bgReady[bgWanted])) return;
   bgShown = bgWanted;
   const lv_image_dsc_t *img = bgShown == BG_BLACK ? nullptr : &bgImage[bgShown];
-  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrChooser}) {
+  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrPi, scrChooser}) {
     lv_obj_set_style_bg_image_src(s, img, 0);
   }
 }
@@ -501,8 +501,8 @@ void revertEdit() {
 // Statusanzeige
 // ---------------------------------------------------------------
 // Temperaturbogen am Rand, füllt sich von unten nach oben
-lv_obj_t *makeGauge(int from, bool reverse, uint32_t color) {
-  lv_obj_t *a = makeRing(scrStatus, 464, theme->ringWidth, color);
+lv_obj_t *makeGauge(lv_obj_t *parent, int from, bool reverse, uint32_t color) {
+  lv_obj_t *a = makeRing(parent, 464, theme->ringWidth, color);
   lv_arc_set_rotation(a, from);
   lv_arc_set_bg_angles(a, 0, 130);
   if (reverse) lv_arc_set_mode(a, LV_ARC_MODE_REVERSE);
@@ -512,7 +512,8 @@ lv_obj_t *makeGauge(int from, bool reverse, uint32_t color) {
 void buildStatus() {
   scrStatus = makeScreen();
   sRing = makeRing(scrStatus, 464, theme->ringWidth, COL_ACCENT);
-  sNet = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -192, 200);
+  sNet = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -186, 40);
+  sPi = makeLabel(scrStatus, &lv_font_montserrat_16, 14, -186, 124, COL_DIM);
   sState = makeLabel(scrStatus, &lv_font_montserrat_26, 0, -148, 340);
   sBig = makeLabel(scrStatus, &lv_font_montserrat_48, 0, -88, 300);
   sFile = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -32, 330, COL_DIM);
@@ -544,8 +545,8 @@ void buildStatus() {
   setHidden(sEndDate, true);
 
   // Leerlauf: Name, Uhr und Temperaturbögen statt des leeren Fortschritts
-  sHotArc = makeGauge(115, false, COL_HOT);
-  sBedArc = makeGauge(295, true, COL_BED);
+  sHotArc = makeGauge(scrStatus, 115, false, COL_HOT);
+  sBedArc = makeGauge(scrStatus, 295, true, COL_BED);
   splitRing(scrStatus, 232 - theme->ringWidth - 1, 234);
   sName = makeLabel(scrStatus, &lv_font_montserrat_28, 0, -148, 260);
   lv_label_set_long_mode(sName, LV_LABEL_LONG_DOT);
@@ -633,6 +634,18 @@ void renderIdle() {
 
   setRing(sHotArc, constrain((int)lroundf(st.hotend * 1000 / max(st.maxHotend, 1)), 0, 1000), COL_HOT);
   setRing(sBedArc, constrain((int)lroundf(st.bed * 1000 / max(st.maxBed, 1)), 0, 1000), COL_BED);
+}
+
+uint32_t piTempColor(uint32_t normal) {
+  return st.pi.temp >= PI_HOT ? COL_ERR : st.pi.temp >= PI_WARM ? COL_WARN : normal;
+}
+
+// "Pi 50°  8 %", fehlende Werte bleiben weg
+void piText(char *buf, size_t len) {
+  strlcpy(buf, "Pi", len);
+  size_t used = strlen(buf);
+  if (st.pi.temp >= 0) used += snprintf(buf + used, len - used, " %.0f\u00b0", st.pi.temp);
+  if (st.pi.load >= 0) snprintf(buf + used, len - used, "  %.0f %%", st.pi.load);
 }
 
 void renderStatus() {
@@ -746,6 +759,17 @@ void renderStatus() {
   }
   setTextColor(sHot, st.hotendTarget > 0 ? COL_HOT : COL_TEXT);
   setTextColor(sBed, st.bedTarget > 0 ? COL_BED : COL_TEXT);
+
+  // Temperatur und Auslastung des Raspberry Pi neben dem WLAN-Symbol
+  const bool pi = sessionActive && st.apiOk && st.pi.known();
+  if (pi) {
+    piText(buf, sizeof(buf));
+    setText(sPi, buf);
+    setTextColor(sPi, piTempColor(COL_DIM));
+  }
+  setHidden(sPi, !pi);
+  const int netX = pi ? -62 : 0;
+  if (lv_obj_get_style_x(sNet, LV_PART_MAIN) != netX) lv_obj_set_x(sNet, netX);
 
   setText(sNet, LV_SYMBOL_WIFI);
   setTextColor(sNet, !st.wifiOk ? COL_ERR : (st.apiOk ? COL_OK : COL_WARN));
@@ -981,6 +1005,7 @@ void addDisplayItems() {
 }
 
 void buildSystem() {
+  if (online() && st.pi.known()) addItem(Act::PiInfo, "Raspberry Pi");
   if (hostFree() && st.klippy != KlippyState::Offline) {
     addItem(Act::KlipperRestart, "Klipper neu starten");
     addItem(Act::FirmwareRestart, "Firmware-Neustart");
@@ -1119,6 +1144,7 @@ const char *menuIcon(const MenuItem &m) {
       return buf;
     case Act::ToolPark: return "P";
     case Act::Camera: return LV_SYMBOL_VIDEO;
+    case Act::PiInfo: return "Pi";
     default: return "?";
   }
 }
@@ -1126,7 +1152,7 @@ const char *menuIcon(const MenuItem &m) {
 uint32_t menuColor(const MenuItem &m) {
   if (dangerous(m.act)) return COL_ERR;
   if (m.act == Act::Back) return COL_DIM;
-  if (m.act == Act::Sub || m.act == Act::Files || m.act == Act::Camera) return COL_ACCENT;
+  if (m.act == Act::Sub || m.act == Act::Files || m.act == Act::Camera || m.act == Act::PiInfo) return COL_ACCENT;
   if (m.act == Act::Resume || (m.act == Act::ToolSelect && m.arg == st.toolActive)) return COL_OK;
   if (m.act == Act::Pause || m.act == Act::FirmwareRestart || m.act == Act::KlipperRestart ||
       m.act == Act::HostReboot) return COL_WARN;
@@ -2098,6 +2124,51 @@ void showMesh() {
 }
 
 // ---------------------------------------------------------------
+// Raspberry Pi: Temperatur, Auslastung, Speicher und Spannung
+// ---------------------------------------------------------------
+lv_obj_t *pTempArc, *pLoadArc, *pName, *pTemp, *pLoad, *pMemory, *pVolt;
+
+void buildPiScreen() {
+  scrPi = makeScreen();
+  pTempArc = makeGauge(scrPi, 115, false, COL_OK);
+  pLoadArc = makeGauge(scrPi, 295, true, COL_ACCENT);
+  lv_obj_t *title = makeLabel(scrPi, &lv_font_montserrat_28, 0, -130, 280);
+  lv_label_set_text(title, "Raspberry Pi");
+  pName = makeLabel(scrPi, &lv_font_montserrat_18, 0, -98, 260, COL_DIM);
+  lv_label_set_long_mode(pName, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(pName, 22);
+  pTemp = makeLabel(scrPi, &lv_font_montserrat_48, -88, -28, 170);
+  pLoad = makeLabel(scrPi, &lv_font_montserrat_48, 88, -28, 170);
+  lv_label_set_text(makeLabel(scrPi, &lv_font_montserrat_16, -88, 14, 170, COL_DIM), "Temperatur C");
+  lv_label_set_text(makeLabel(scrPi, &lv_font_montserrat_16, 88, 14, 170, COL_DIM), "Auslastung %");
+  pMemory = makeLabel(scrPi, &lv_font_montserrat_22, 0, 68, 320);
+  pVolt = makeLabel(scrPi, &lv_font_montserrat_22, 0, 102, 320);
+  lv_label_set_text(makeLabel(scrPi, &lv_font_montserrat_16, 0, 164, 240, COL_DIM), "Druecken = zurueck");
+}
+
+void renderPi() {
+  const PiStats p = st.apiOk ? st.pi : PiStats();
+  char buf[40];
+  setText(pName, sessionName);
+  if (p.temp >= 0) snprintf(buf, sizeof(buf), "%.0f", p.temp);
+  else strlcpy(buf, "-", sizeof(buf));
+  setText(pTemp, buf);
+  setTextColor(pTemp, piTempColor(COL_TEXT));
+  setRing(pTempArc, constrain((int)lroundf(p.temp * 10), 0, 1000), piTempColor(COL_OK));
+
+  if (p.load >= 0) snprintf(buf, sizeof(buf), "%.0f", p.load);
+  else strlcpy(buf, "-", sizeof(buf));
+  setText(pLoad, buf);
+  setRing(pLoadArc, constrain((int)lroundf(p.load * 10), 0, 1000), COL_ACCENT);
+
+  if (p.memory >= 0) snprintf(buf, sizeof(buf), "Speicher %.0f %%", p.memory);
+  else buf[0] = '\0';
+  setText(pMemory, buf);
+  setText(pVolt, p.undervoltage < 0 ? "" : p.undervoltage ? "Spannung zu niedrig" : "Spannung OK");
+  setTextColor(pVolt, p.undervoltage > 0 ? COL_ERR : COL_OK);
+}
+
+// ---------------------------------------------------------------
 // Kamera: Einzelbilder der Webcam, Drehen zoomt
 // ---------------------------------------------------------------
 bool cameraOn = false;
@@ -2351,6 +2422,10 @@ void runAction(const MenuItem &item) {
     }
     case Act::MeshShow: showMesh(); return;
     case Act::Camera: showCamera(); return;
+    case Act::PiInfo:
+      renderPi();
+      loadScreen(scrPi, View::Pi);
+      return;
     case Act::MeshCalibrate:
       askConfirm(Act::MeshCalibrate, "Mesh kalibrieren?", "Das Bett wird vermessen.", "", item.arg);
       return;
@@ -2388,6 +2463,7 @@ void buildScreens() {
   buildConfirmScreen();
   buildFilesScreen();
   buildMeshScreen();
+  buildPiScreen();
   buildCameraScreen();
   buildChooserScreen();
   buildSetupScreen();
@@ -2399,7 +2475,7 @@ void buildScreens() {
 void rebuildUi() {
   lv_obj_t *blank = lv_obj_create(nullptr);
   lv_screen_load(blank);
-  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrCamera, scrChooser, scrSetup}) {
+  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrPi, scrCamera, scrChooser, scrSetup}) {
     lv_obj_delete(s);
   }
   sToolCount = -1;
@@ -2462,6 +2538,7 @@ void uiRotate(int detents) {
   if (wakeOnly()) return;
   switch (view) {
     case View::Mesh:
+    case View::Pi:
       break;
     case View::Camera:
       cameraZoomSel = clampSel(cameraZoomSel + detents, CAM_ZOOMS);
@@ -2515,6 +2592,7 @@ void uiPress() {
   if (wakeOnly()) return;
   switch (view) {
     case View::Mesh:
+    case View::Pi:
     case View::Camera:
       showMenu(true);
       break;
@@ -2568,6 +2646,7 @@ void uiLongPress() {
   if (wakeOnly()) return;
   switch (view) {
     case View::Mesh:
+    case View::Pi:
     case View::Camera:
       showMenu(true);
       break;
@@ -2687,6 +2766,9 @@ void uiUpdate(const PrinterStatus &status) {
           renderFiles();
         }
       }
+      break;
+    case View::Pi:
+      renderPi();
       break;
     case View::Mesh:
       if (meshWaiting) {
