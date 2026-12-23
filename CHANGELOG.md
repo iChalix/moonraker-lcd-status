@@ -20,7 +20,7 @@ Release einen datierten Abschnitt.
   direkt mit Moonraker, der Dienst auf dem Pi ist dafür nicht nötig.
   Druckerauswahl und Menü sind im Kreis angeordnet, die Untermenüs folgen dem
   Text-LCD. Beim Druck zeigt sie
-  Fortschritt, Schicht und Restzeit, ohne Druck Uhr, Datum und Temperaturbögen, Thema
+  Fortschritt, Schicht, Laufzeit, Restzeit und Druckende, ohne Druck Uhr, Datum und Temperaturbögen, Thema
   (Standard, Tron, Matrix, Blade Runner, Cyberpunk, Nostromo, LCARS, Synthwave,
   JARVIS) und Hintergrund sind für jeden Drucker
   und die Druckerauswahl wählbar. Das Bed Mesh lässt sich

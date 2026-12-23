@@ -5,7 +5,7 @@ Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow C
 ## Was es kann
 
 **Statusanzeige**
-- Beim Druck: Fortschrittsring am Displayrand, Prozent, Dateiname, Schicht, Restzeit
+- Beim Druck: Fortschrittsring am Displayrand, Prozent, Dateiname, Schicht, Laufzeit, Restzeit, Uhrzeit und Datum des Druckendes
 - Ohne Druck: Name des Druckers, Uhrzeit und Datum, referenzierte Achsen und
   aktives Mesh (oder eine Meldung per `M117`). Am Rand zeigen zwei Bögen die
   Temperaturen von Hotend (links) und Bett (rechts), voll = `max_temp`
@@ -292,8 +292,10 @@ schreibt alle Dateien neu.
 - Beim Druck steht die aktuelle Schicht in der Statusanzeige. Sie kommt von Klipper
   (`SET_PRINT_STATS_INFO` im Startcode des Slicers). Fehlt das, berechnet das Display
   sie aus den Dateidaten und der Höhe; ist beides unbekannt, fehlt die Zeile.
-- Die Restzeit wird aus Fortschritt und bisheriger Druckzeit geschätzt.
-  Am Anfang eines Drucks schwankt sie stark.
+- Restzeit und Druckende sind geschätzt: am Anfang vor allem nach der Druckzeit des
+  Slicers, zum Ende hin nach dem tatsächlichen Tempo. In der Pause steht kein Druckende da.
+  Die Laufzeit zählt ab dem Start, mit Aufheizen und Pausen.
+  Viele Werkzeugwechsel dauern oft länger als vom Slicer geschätzt, dann rückt das Ende nach hinten.
 - Das Display ist ein Bediengerät, keine Sicherheitseinrichtung. Der echte
   Notaus bleibt der Netzschalter.
 - Das Einrichtungs-WLAN ist offen (ohne Passwort), damit die Einrichtung

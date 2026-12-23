@@ -141,7 +141,7 @@ uint32_t lostSince = 0;
 
 // Widgets
 lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera;
-lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sLayer, *sTime, *sHot, *sBed, *sHint;
+lv_obj_t *sRing, *sNet, *sState, *sBig, *sFile, *sLayer, *sTime, *sHot, *sBed, *sHint, *sEnd, *sEndDate;
 lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
 lv_obj_t *sCapHot, *sTool[MAX_TOOLS];
 int sToolCount = -1;                 // zuletzt angeordnete Werkzeuge
@@ -538,6 +538,10 @@ void buildStatus() {
   }
 
   sHint = makeLabel(scrStatus, &lv_font_montserrat_16, 0, 164, 240, COL_DIM);
+  sEnd = makeLabel(scrStatus, &lv_font_montserrat_22, 0, 150, 280);
+  sEndDate = makeLabel(scrStatus, &lv_font_montserrat_18, 0, 177, 240, COL_DIM);
+  setHidden(sEnd, true);
+  setHidden(sEndDate, true);
 
   // Leerlauf: Name, Uhr und Temperaturbögen statt des leeren Fortschritts
   sHotArc = makeGauge(115, false, COL_HOT);
@@ -588,18 +592,22 @@ void renderTools() {
 }
 
 // Bereit und kein Druck: Uhr, Datum, Homing und Mesh, Temperaturen als Bögen
-void renderIdle() {
+// Uhrzeit und Datum; false = Moonraker hat die Uhr noch nicht gestellt
+bool formatTime(time_t when, char *clock, size_t clockLen, char *date, size_t dateLen) {
   static const char *const days[] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};
+  tm t;
+  localtime_r(&when, &t);
+  if (t.tm_year + 1900 < 2024) return false;
+  snprintf(clock, clockLen, "%02d:%02d", t.tm_hour, t.tm_min);
+  snprintf(date, dateLen, "%s %d.%d.%d", days[t.tm_wday], t.tm_mday, t.tm_mon + 1, t.tm_year + 1900);
+  return true;
+}
+
+void renderIdle() {
   char buf[128], date[40];
   setText(sName, sessionName);
 
-  time_t now = time(nullptr);
-  tm t;
-  localtime_r(&now, &t);
-  if (t.tm_year + 1900 >= 2024) {  // vorher hat Moonraker die Uhr noch nicht gestellt
-    snprintf(buf, sizeof(buf), "%02d:%02d", t.tm_hour, t.tm_min);
-    snprintf(date, sizeof(date), "%s %d.%d.%d", days[t.tm_wday], t.tm_mday, t.tm_mon + 1, t.tm_year + 1900);
-  } else {
+  if (!formatTime(time(nullptr), buf, sizeof(buf), date, sizeof(date))) {
     strlcpy(buf, "--:--", sizeof(buf));
     date[0] = '\0';
   }
@@ -701,14 +709,14 @@ void renderStatus() {
 
   buf[0] = '\0';
   if (ready && (st.print == PrintState::Printing || st.print == PrintState::Paused)) {
-    if (st.progress > 0.01f && st.printDuration > 60) {
-      float remaining = st.printDuration / st.progress - st.printDuration;
-      formatDuration(buf, sizeof(buf), "Rest", remaining);
-    } else {
-      formatDuration(buf, sizeof(buf), "Laeuft seit", st.printDuration);
+    formatDuration(buf, sizeof(buf), "Laeuft", st.totalDuration);
+    if (st.remaining >= 0) {
+      strlcat(buf, "    ", sizeof(buf));
+      const size_t used = strlen(buf);
+      formatDuration(buf + used, sizeof(buf) - used, "Rest", st.remaining);
     }
   } else if (ready && st.print == PrintState::Complete) {
-    formatDuration(buf, sizeof(buf), "Dauer", st.printDuration);
+    formatDuration(buf, sizeof(buf), "Dauer", st.totalDuration);
   }
   setText(sTime, buf);
 
@@ -744,6 +752,20 @@ void renderStatus() {
   if (!st.wifiOk && !st.setupMode) setText(sHint, "Druecken = WLAN einrichten");
   else if (!sessionActive || !st.apiOk) setText(sHint, "Druecken = Drucker waehlen");
   else setText(sHint, "Druecken = Menu\nLang = Drucker wechseln");
+
+  // Beim Druck steht dort stattdessen, wann er fertig ist. In der Pause ist das offen.
+  char date[40];
+  char clock[16];
+  const bool end = ready && sessionActive && st.print == PrintState::Printing && st.remaining >= 0 &&
+                   formatTime(time(nullptr) + (time_t)st.remaining, clock, sizeof(clock), date, sizeof(date));
+  if (end) {
+    snprintf(buf, sizeof(buf), "Ende %s Uhr", clock);
+    setText(sEnd, buf);
+    setText(sEndDate, date);
+  }
+  setHidden(sEnd, !end);
+  setHidden(sEndDate, !end);
+  setHidden(sHint, end);
 }
 
 void showStatus() {

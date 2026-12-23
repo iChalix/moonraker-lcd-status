@@ -1,5 +1,6 @@
 #pragma once
-// Aktuelle Schicht wie im LCD-Projekt: zuerst Klippers eigene Angabe
+// Schicht und Restzeit wie im LCD-Projekt.
+// Schicht: zuerst Klippers eigene Angabe
 // (SET_PRINT_STATS_INFO), sonst aus den Dateidaten und der Höhe berechnet.
 
 #include <ArduinoJson.h>
@@ -9,6 +10,7 @@
 struct LayerMeta {
   float height = 0, first = 0, object = 0;   // mm
   int count = 0;
+  float estimated = 0;                       // Druckzeit laut Slicer in Sekunden
 };
 
 inline LayerMeta layerMeta(JsonObjectConst m) {
@@ -18,6 +20,7 @@ inline LayerMeta layerMeta(JsonObjectConst m) {
   if (r.first <= 0) r.first = r.height;
   r.object = m["object_height"] | 0.0f;
   r.count = m["layer_count"] | 0;
+  r.estimated = m["estimated_time"] | 0.0f;
   return r;
 }
 
@@ -36,4 +39,15 @@ inline bool layersFrom(JsonObjectConst status, const LayerMeta &m, int &current,
   } else return false;
   current = std::clamp(current, 0, total);
   return true;
+}
+
+// Restzeit in Sekunden, -1 = noch nicht schätzbar. Am Anfang zählt vor allem die
+// Schätzung des Slicers, zum Ende hin das tatsächliche Tempo.
+inline float remainingTime(float progress, float printed, float estimated) {
+  const float done = std::clamp(progress, 0.0f, 1.0f);
+  const float bySlicer = estimated > 0 ? std::max(estimated - printed, 0.0f) : -1;
+  const float byFile = done >= 0.01f && printed >= 30 ? printed * (1 - done) / done : -1;
+  if (bySlicer < 0) return byFile;
+  if (byFile < 0) return bySlicer;
+  return bySlicer * (1 - done) + byFile * done;
 }

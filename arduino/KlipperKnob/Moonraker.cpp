@@ -50,7 +50,7 @@ bool capsWanted = true;     // Fähigkeiten des Druckers neu lesen
 String fanQuery;            // "&fan_generic%20name=speed" je Lüfter
 uint32_t cameraAt = 0;      // Webcam zuletzt abgefragt, 0 = noch nie
 String toolQuery;           // Makros T0, T1, ... und weitere Extruder
-LayerMeta fileMeta;         // Schichtdaten der Druckdatei
+LayerMeta fileMeta;         // Schichtdaten und Druckzeit der Druckdatei
 String fileMetaFor;         // zu dieser Datei gehören sie
 bool fileMetaWanted = false;
 
@@ -58,7 +58,7 @@ bool fileMetaWanted = false;
 const char *STATUS_QUERY =
   "/printer/objects/query"
   "?webhooks=state,state_message"
-  "&print_stats=state,filename,print_duration,message,info"
+  "&print_stats=state,filename,print_duration,total_duration,message,info"
   "&idle_timeout=state"
   "&virtual_sdcard=progress"
   "&display_status=progress,message"
@@ -354,7 +354,8 @@ void pollStatus() {
     fileMetaWanted = file[0] != '\0';
   }
   if (!layersFrom(s, fileMeta, shared.layer, shared.layerTotal)) shared.layer = shared.layerTotal = 0;
-  else if (!s["print_stats"]["info"]["current_layer"].isNull()) fileMetaWanted = false;  // Klipper weiß es selbst
+  shared.totalDuration = s["print_stats"]["total_duration"] | 0.0f;
+  shared.remaining = remainingTime(progress, shared.printDuration, fileMeta.estimated);
   shared.speedFactor = s["gcode_move"]["speed_factor"] | 1.0f;
   shared.extrudeFactor = s["gcode_move"]["extrude_factor"] | 1.0f;
   shared.zOffset = s["gcode_move"]["homing_origin"][2] | 0.0f;
@@ -376,7 +377,7 @@ void pollStatus() {
   strlcpy(shared.note, s["display_status"]["message"] | "", sizeof(shared.note));
 }
 
-// Schichtdaten der Druckdatei, falls Klipper die Schicht nicht selbst kennt
+// Schichtdaten und geschätzte Druckzeit der Druckdatei
 void loadFileMeta() {
   static const char *HEX_DIGITS = "0123456789ABCDEF";
   String url = "/server/files/metadata?filename=";
@@ -395,7 +396,7 @@ void loadFileMeta() {
   const int code = http.GET();
   if (code == 200) {
     JsonDocument filter;
-    for (const char *k : {"layer_height", "first_layer_height", "object_height", "layer_count"}) filter["result"][k] = true;
+    for (const char *k : {"layer_height", "first_layer_height", "object_height", "layer_count", "estimated_time"}) filter["result"][k] = true;
     JsonDocument doc;
     if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) fileMeta = layerMeta(doc["result"]);
   }

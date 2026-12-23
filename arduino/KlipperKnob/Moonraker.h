@@ -31,6 +31,8 @@ struct PrinterStatus {
   float bed = 0, bedTarget = 0;
   float progress = 0;               // 0..1
   float printDuration = 0;          // Sekunden reine Druckzeit
+  float totalDuration = 0;          // Sekunden seit dem Start, mit Aufheizen und Pausen
+  float remaining = -1;             // geschätzte Restzeit in Sekunden, -1 = unbekannt
   int layer = 0, layerTotal = 0;    // aktuelle Schicht, 0 insgesamt = unbekannt
   float speedFactor = 1;            // 1.0 = 100 %
   float extrudeFactor = 1;
