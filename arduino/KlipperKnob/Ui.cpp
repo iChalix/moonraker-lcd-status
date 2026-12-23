@@ -43,7 +43,7 @@ enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, 
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
-  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, LedLight, Background, ThemeSel, Speed, Flow,
+  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, LedLight, Rotation, Background, ThemeSel, Speed, Flow,
   Home, ZTilt, Qgl, JogX, JogY, JogZ, MoveStep, MotorsOff,
   Preheat, HotendTemp, BedTemp, Cooldown,
   ZOffset, ZStep, ZReset, ZSave,
@@ -69,6 +69,8 @@ uint32_t lastInputAt = 0;
 uint32_t lastErrorSeq = 0;
 int brightness = DISPLAY_BRIGHTNESS;
 int ledLevel = LED_BRIGHTNESS;   // Gehäuselicht in Prozent, 0 = aus
+int rotation = 0;                // Bilddrehung in Grad, 0 bis 359
+bool editFine = false;           // Bild drehen: erst 90-Grad-Schritte, dann 1 Grad
 Preferences prefs;
 
 // Menü
@@ -480,10 +482,17 @@ void loadStartLook() {
   loadLook();
 }
 
+// Bild drehen und alles neu zeichnen
+void applyRotation(int degrees) {
+  boardSetRotation(degrees);
+  if (lv_screen_active()) lv_obj_invalidate(lv_screen_active());
+}
+
 // Vorschau beim Einstellen verwerfen
 void revertEdit() {
   if (editAct == Act::Brightness) boardSetBrightness(brightness);
   if (editAct == Act::LedLight) boardSetLeds(theme->accent, ledLevel);
+  if (editAct == Act::Rotation) applyRotation(rotation);
   if (editAct == Act::Background) applyBackground(background);
   if (editAct == Act::ThemeSel) applyTheme(themeSel);
 }
@@ -930,6 +939,8 @@ void addDisplayItems() {
   addItem(Act::ThemeSel, buf);
   snprintf(buf, sizeof(buf), "Hintergrund: %s", BG_NAMES[background]);
   addItem(Act::Background, buf);
+  snprintf(buf, sizeof(buf), "Bild drehen: %d Grad", rotation);
+  addItem(Act::Rotation, buf);
 }
 
 void buildSystem() {
@@ -1014,6 +1025,7 @@ const char *menuIcon(const MenuItem &m) {
     case Act::Brightness: return ICON_SUN;
     case Act::LedLight: return LV_SYMBOL_CHARGE;
     case Act::Background: return LV_SYMBOL_IMAGE;
+    case Act::Rotation: return LV_SYMBOL_LOOP;
     case Act::ThemeSel: return LV_SYMBOL_TINT;
     case Act::Speed: return LV_SYMBOL_NEXT;
     case Act::Flow: return LV_SYMBOL_TINT;
@@ -1369,6 +1381,12 @@ void showEdit(Act a, int arg = 0) {
       editMin = 0; editMax = 100; editStep = 10;
       editValue = ledLevel;
       break;
+    case Act::Rotation:
+      title = "Bild drehen"; unit = "Grad, 90er-Schritte";
+      editMin = 0; editMax = 359; editStep = 90;
+      editFine = false;
+      editValue = rotation;
+      break;
     case Act::Background:
       title = "Hintergrund"; unit = menuId == MenuId::Device ? "Startbildschirm" : sessionName;
       editMin = 0; editMax = BG_COUNT - 1; editStep = 1; editValue = background;
@@ -1400,7 +1418,8 @@ void showEdit(Act a, int arg = 0) {
   setText(eTitle, title);
   setText(eUnit, unit);
   setText(eHint, editLive ? "Drehen = bewegen\nDruecken = fertig"
-                          : "Druecken = setzen\nLang = abbrechen");
+                : a == Act::Rotation ? "Druecken = weiter, fein\nLang = abbrechen"
+                                     : "Druecken = setzen\nLang = abbrechen");
   renderEdit();
   loadScreen(scrEdit, View::Edit);
 }
@@ -1461,6 +1480,11 @@ void sendEdit() {
       ledLevel = editValue;
       prefs.putInt("leds", ledLevel);
       toast("Gehaeuselicht gespeichert", COL_OK, 1500);
+      return;
+    case Act::Rotation:
+      rotation = editValue;
+      prefs.putInt("rot", rotation);
+      toast("Drehung gespeichert", COL_OK, 1500);
       return;
     case Act::Background:
       background = editValue;
@@ -2364,6 +2388,8 @@ void uiBegin() {
   brightness = constrain(prefs.getInt("bright", DISPLAY_BRIGHTNESS), 10, 100);
   boardSetBrightness(brightness);
   ledLevel = constrain(prefs.getInt("leds", LED_BRIGHTNESS), 0, 100);
+  rotation = constrain(prefs.getInt("rot", DISPLAY_ROTATION), 0, 359);
+  boardSetRotation(rotation);
 
   buildScreens();
 
@@ -2417,9 +2443,11 @@ void uiRotate(int detents) {
       if (editLive) {
         livePending += detents;
       } else {
-        editValue = constrain(editValue + detents * editStep, editMin, editMax);
+        if (editAct == Act::Rotation) editValue = wrapSel(editValue + detents * editStep, 360);
+        else editValue = constrain(editValue + detents * editStep, editMin, editMax);
         if (editAct == Act::Brightness) boardSetBrightness(editValue);
         if (editAct == Act::LedLight) boardSetLeds(theme->accent, editValue);
+        if (editAct == Act::Rotation) applyRotation(editValue);
         if (editAct == Act::Background) applyBackground(editValue);
         if (editAct == Act::ThemeSel && &THEMES[editValue] != theme) {
           const int v = editValue;
@@ -2472,6 +2500,13 @@ void uiPress() {
     case View::Setup:
       break;
     case View::Edit:
+      if (editAct == Act::Rotation && !editFine) {   // zweiter Schritt: genau ausrichten
+        editFine = true;
+        editStep = 1;
+        setText(eUnit, "Grad, 1er-Schritte");
+        setText(eHint, "Druecken = setzen\nLang = abbrechen");
+        break;
+      }
       if (editLive) flushLive();
       else sendEdit();
       showMenu(true);

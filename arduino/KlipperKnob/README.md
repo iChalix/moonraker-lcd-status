@@ -40,7 +40,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
-| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Gehäuselicht, Thema, Hintergrund | immer |
+| System › | Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Gehäuselicht, Thema, Hintergrund, Bild drehen | immer |
 
 **Werkzeuge:** Das Display erkennt Werkzeugwechsler an den Makros `T0`, `T1`, …
 und mehrere Extruder an `[extruder1]` usw., höchstens acht. Welches Werkzeug am
@@ -79,6 +79,12 @@ schwarz. Das Display berechnet die Bilder selbst (je 1 bis 3 s) und hält höchs
 sieben bereit, damit der Kamera genug Speicher bleibt. Bei schnellem Drehen kommt
 der Hintergrund darum manchmal etwas später.
 
+**Bild drehen:** Sitzt das Display verdreht im Gehäuse, lässt sich das Bild unter
+**System → Bild drehen** ausgleichen. Zuerst in 90°-Schritten drehen, nach dem ersten
+Druck in 1°-Schritten fein ausrichten, der zweite Druck speichert. Langes Drücken
+verwirft. Die Einstellung gilt für das ganze Display. Bei 0, 90, 180 und 270° bleibt das Bild pixelgenau, bei
+allen anderen Winkeln werden Pixel gemischt und die Schrift wird etwas weicher.
+
 **Bed Mesh anzeigen:** Die Karte zeigt die Messwerte von oben, vorne ist unten.
 Blau ist tief, Rot ist hoch, die beiden Ringe markieren den tiefsten und den
 höchsten Punkt. Darunter stehen beide Werte und die Spanne in mm. Liegt alles
@@ -96,7 +102,7 @@ angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
 „blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
 Fortschrittsring) oder arbeitet, orange heizt auf oder pausiert, rot Fehler, grau Klipper aus oder
 gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit, Gehäuselicht,
-Thema und Hintergrund der Druckerauswahl und **WLAN einrichten** (mit Rückfrage). In der
+Thema und Hintergrund der Druckerauswahl, **Bild drehen** und **WLAN einrichten** (mit Rückfrage). In der
 Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 
 | Eingabe | Wirkung |
@@ -305,6 +311,7 @@ schreibt alle Dateien neu.
 | `KlipperKnob.ino` | Start, Drehgeber, Knopf, Touch |
 | `config.h` | Deine Einstellungen |
 | `Board21.h` | Display-Hardware (Pins und Timing aus Elecrows Beispiel, Rot/Blau getauscht) |
+| `Rotate.h` | Bild um beliebige Winkel drehen |
 | `Moonraker.cpp/.h` | WLAN, Moonraker-API und Druckersuche in eigenem Task |
 | `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
 | `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |

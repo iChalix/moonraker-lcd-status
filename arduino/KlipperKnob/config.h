@@ -52,6 +52,7 @@
 // 4 = Cyberpunk, 5 = Nostromo, 6 = LCARS, 7 = Synthwave, 8 = JARVIS
 #define DEFAULT_THEME       0
 #define DISPLAY_BRIGHTNESS  80     // Startwert in Prozent (wird danach gespeichert)
+#define DISPLAY_ROTATION    0      // Startwert: Bild um 0 bis 359 Grad drehen (wird danach gespeichert)
 // Gehäuselicht: WS2812B-Streifen am UART-Stecker (GND, 5V, RX -> DIN), leuchtet in der
 // Farbe des Themas. 0 LEDs = kein Streifen, dann fehlt auch der Menüpunkt.
 #define LED_COUNT           10

@@ -11,6 +11,7 @@
 #include <PCF8574.h>
 #include <lvgl.h>
 #include <esp_heap_caps.h>
+#include "Rotate.h"
 
 static constexpr uint16_t SCREEN_WIDTH = 480;
 static constexpr uint16_t SCREEN_HEIGHT = 480;
@@ -48,6 +49,38 @@ static Arduino_RGB_Display *boardGfx = new Arduino_RGB_Display(
 
 static uint8_t *boardBuf = nullptr;
 static lv_display_t *boardDisplay = nullptr;
+static uint16_t *boardShadow = nullptr;   // gerades Bild, nur bei schräger Drehung
+static bool boardAngled = false;
+static Rotation boardRotation;
+
+// 90-Grad-Schritte dreht die Grafikbibliothek ohne Verlust. Für andere Winkel wird
+// das gerade Bild im PSRAM gehalten und umgerechnet, die Schrift wird etwas weicher.
+inline void boardRotate(int degrees) {
+  degrees = ((degrees % 360) + 360) % 360;
+  boardAngled = degrees % 90 != 0;
+  if (boardAngled && !boardShadow) {
+    boardShadow = (uint16_t *)heap_caps_calloc(SCREEN_WIDTH * SCREEN_HEIGHT, 2, MALLOC_CAP_SPIRAM);
+  }
+  if (!boardShadow) boardAngled = false;
+  boardRotation.set(degrees);
+  boardGfx->setRotation(boardAngled ? 0 : degrees / 90);
+}
+
+inline void boardDrawAngled(const lv_area_t *a, const uint16_t *p, bool last) {
+  static int rowMin = SCREEN_HEIGHT, rowMax = -1;
+  const int w = a->x2 - a->x1 + 1;
+  for (int y = a->y1; y <= a->y2; y++, p += w) {
+    memcpy(boardShadow + y * SCREEN_WIDTH + a->x1, p, w * 2);
+  }
+  uint16_t *fb = boardGfx->getFramebuffer();
+  rotateArea(boardShadow, fb, boardRotation, a->x1, a->y1, a->x2, a->y2, rowMin, rowMax);
+  if (last && rowMax >= rowMin) {
+    Cache_WriteBack_Addr((uint32_t)(fb + rowMin * SCREEN_WIDTH),
+                         (rowMax - rowMin + 1) * SCREEN_WIDTH * 2);
+    rowMin = SCREEN_HEIGHT;
+    rowMax = -1;
+  }
+}
 
 inline void boardPowerOn() {
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
@@ -106,8 +139,9 @@ inline void boardLvglBegin() {
                          LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(boardDisplay,
     [](lv_display_t *d, const lv_area_t *a, uint8_t *p) {
-      boardGfx->draw16bitRGBBitmap(a->x1, a->y1, (uint16_t *)p,
-                                   a->x2 - a->x1 + 1, a->y2 - a->y1 + 1);
+      if (boardAngled) boardDrawAngled(a, (uint16_t *)p, lv_display_flush_is_last(d));
+      else boardGfx->draw16bitRGBBitmap(a->x1, a->y1, (uint16_t *)p,
+                                        a->x2 - a->x1 + 1, a->y2 - a->y1 + 1);
       lv_display_flush_ready(d);
     });
 }

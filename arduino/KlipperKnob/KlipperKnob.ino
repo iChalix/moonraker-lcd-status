@@ -119,6 +119,11 @@ void boardSetBrightness(int percent) {
   ledcWrite(SCREEN_BACKLIGHT_PIN, constrain(percent, 0, 100) * 255 / 100);
 }
 
+// Der Touch braucht keine Anpassung: Er zählt nur als Druck, die Position ist egal.
+void boardSetRotation(int degrees) {
+  boardRotate(degrees);
+}
+
 // ---------------------------------------------------------------
 // Gehäuselicht (WS2812B)
 // ---------------------------------------------------------------
