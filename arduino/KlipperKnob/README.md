@@ -263,7 +263,7 @@ gut 100 mm hoch und tief. **Bisher nur am Rechner geprüft, noch nicht gedruckt.
 
 - Die Teile sind für den Druck ohne Stützen ausgelegt. Beide Farben der Kapsel aus demselben Material drucken.
 - Schrauben: 3× M3x10 (Halter am Display), 4× M3x8 (Halter an der Kapsel),
-  1× M3x25 oben im Deckel, 2× M3x30 durch Fuß und Deckel, 2 kurze M3 für die
+  1× M3x30 oben im Deckel, 2× M3x35 durch Fuß und Deckel, 2 kurze M3 für die
   USB-Platine; dazu 7 Gewindeeinsätze M3 (4 in der Kapsel, 3 im Halter). Vorher
   von Hand prüfen, ob M3 in die Messingbolzen des Displays passt.
 - Zusammenbau: Display von vorn einstecken, Halter von hinten anschrauben, Kabel

@@ -9,7 +9,7 @@
 #   - deckel: Rueckwand mit Auflage fuer die Micro-USB-Platine und Ring fuer einen
 #     WS2812B-Streifen (bis 12 mm breit, etwa 165 mm lang, LEDs nach aussen).
 #   - fuss: Wiege mit Kufen, unten eine Tasche fuer Klebegewichte.
-#   Deckel und Fuss halten gemeinsam: 2x M3x30 unten durch Fuss und Deckel, 1x M3x25
+#   Deckel und Fuss halten gemeinsam: 2x M3x35 unten durch Fuss und Deckel, 1x M3x30
 #   oben im Deckel, alle in Gewindeeinsaetze im Halter (3 Stueck M3).
 #
 # USB-Kabel: Stecker "USB-5V-IN" am Display -> Micro-USB-Platine:
@@ -225,7 +225,7 @@ def make_cover():
     s = s.fuse(shelf.cut(box(-side, side, bottom, 20, BACK_W, 0)))
     for u, v in pads():
         s = s.cut(cyl(SCREW_D / 2, u, v, COVER_W - 1, 0))
-        if v > 0:                      # oben M3x25, Kopf tief im Pfosten
+        if v > 0:                      # oben M3x30, Kopf tief im Pfosten
             s = s.cut(cyl(SCREW_HEAD / 2, u, v, COVER_W - 1, COVER_W + 3.5))
     for sx in (-1, 1):
         q = USB_HOLE_CORE / 2
@@ -311,12 +311,26 @@ def make_leds():
     return s.cut(box(-LED_GAP / 2, LED_GAP / 2, 10, 40, BACK_W, 0))
 
 
-def make_screws():
-    """Schrauben mit Kopf: 3x M3x10, 4x M3x8, 1x M3x25, 2x M3x30"""
+def screws():
+    """(Name, Ort, Auflage des Kopfes, Laenge, Anfang und Ende des Gewindes)"""
     rear = BOLT_END - HUB_LIFT - HOLDER_T
-    sets = [(p, rear + BOLT_SINK, 10) for p in bolts()] + [(p, rear, 8) for p in domes()]
-    sets += [(p, COVER_W + 3.5 if p[1] > 0 else COVER_W - 2, 25 if p[1] > 0 else 30) for p in pads()]
-    return Part.makeCompound([cyl(1.25, u, v, w, w + l).fuse(cyl(2.75, u, v, w - 3, w)) for (u, v), w, l in sets])
+    dome = BOLT_END - HUB_LIFT
+    sets = [("display", p, rear + BOLT_SINK, 10, BOLT_END, BOLT_END + BOLT_DEPTH) for p in bolts()]
+    sets += [("kapsel", p, rear, 8, dome, dome + INSERT_DEPTH) for p in domes()]
+    for p in pads():
+        top = p[1] > 0
+        sets.append(("deckel_oben" if top else "fuss", p, COVER_W + 3.5 if top else COVER_W - 2, 30 if top else 35, rear + 1.0, PAD_FRONT))
+    return sets
+
+
+def make_screws():
+    """Schrauben mit Kopf: 3x M3x10, 4x M3x8, 1x M3x30, 2x M3x35"""
+    return Part.makeCompound([cyl(1.25, u, v, w, w + l).fuse(cyl(2.75, u, v, w - 3, w)) for _, (u, v), w, l, _, _ in screws()])
+
+
+def thread_grip():
+    """Je Schraube: so viele mm greifen im Gewinde, und so viel Platz bleibt davor (negativ = zu lang)"""
+    return {n: {"greift": round(min(w + l, g1) - g0, 1), "luft": round(g1 - w - l, 1)} for n, _, w, l, g0, g1 in screws()}
 
 
 def printable(name, s):
@@ -364,6 +378,7 @@ def checks(placed, printed, density=1.24, infill=0.6):
             if v > 0.01:
                 out["KOLLISION %s/%s" % (a, b)] = round(v, 2)
     near = lambda a, b: round(placed[a].distToShape(placed[b])[0], 2)
+    out["gewinde_mm"] = thread_grip()
     out["abstand"] = {"halter-usb": near("halter", "usb_platine"), "schrauben-usb": near("schrauben", "usb_platine"),
                       "leds-licht": near("leds", "kapsel_licht"), "fuss-display": near("fuss", "display"),
                       "stecker": round(min(placed["halter"].distToShape(world(box(a, b, c, d, PLUG_BACK, PCB_BACK)))[0] for a, b, c, d in PLUGS), 2)}
