@@ -22,7 +22,7 @@ Release einen datierten Abschnitt.
   Text-LCD. Temperaturen und Werkzeuge kann man auch direkt in der Statusanzeige antippen. Beim Druck zeigt sie
   Fortschritt, Schicht, Laufzeit, Restzeit und Druckende, ohne Druck Uhr, Datum und Temperaturbögen, Thema
   (Standard, Tron, Matrix, Blade Runner, Cyberpunk, Nostromo, LCARS, Synthwave,
-  JARVIS) und Hintergrund sind für jeden Drucker
+  JARVIS, Dune) und Hintergrund sind für jeden Drucker
   und die Druckerauswahl wählbar. Das Bed Mesh lässt sich
   als Farbkarte anzeigen. Hat der Drucker mehrere Werkzeuge, zeigt sie diese an
   und kann sie wechseln und parken. Das Bild einer in Moonraker eingetragenen

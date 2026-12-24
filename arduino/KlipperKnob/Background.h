@@ -6,10 +6,11 @@
 #include <stdint.h>
 
 enum : int { BG_BLACK, BG_GRADIENT, BG_HONEYCOMB, BG_CONTOUR, BG_GRID, BG_CODE, BG_CITY,
-             BG_GLITCH, BG_CRT, BG_BLOCKS, BG_SUNSET, BG_HUD, BG_COUNT };
+             BG_GLITCH, BG_CRT, BG_BLOCKS, BG_SUNSET, BG_HUD, BG_DUNES, BG_COUNT };
 static const char *const BG_NAMES[BG_COUNT] = {"Schwarz", "Verlauf", "Waben", "Hoehenlinien",
                                                 "Lichtraster", "Code-Regen", "Neonstadt",
-                                                "Stoerung", "Roehre", "Bloecke", "Abendsonne", "Technikringe"};
+                                                "Stoerung", "Roehre", "Bloecke", "Abendsonne", "Technikringe",
+                                                "Wueste"};
 
 static constexpr int BG_SIZE = 480;
 
@@ -284,11 +285,77 @@ inline void bgHud(int x, int y, float d2, float &r, float &g, float &b) {
   r = 2 + 6 * glow + 74 * t; g = 8 + 22 * glow + 150 * t; b = 15 + 36 * glow + 190 * t;
 }
 
+// Wüste: Abendhimmel mit zwei Monden, Dünen mit Licht- und Schattenseite,
+// in der Ferne taucht ein Sandwurm. Je Düne stehen Kamm und Grat vorberechnet
+// in waves: s = Höhe des Kamms je Spalte, c = Lage des Grats je Zeile.
+static constexpr int BG_DUNE_LAYERS = 4;
+inline void bgDunesPrepare(BgWave *waves) {
+  // Gipfel (x, y), Neigung links und rechts, Verlauf des Grats nach unten
+  static const float peaks[BG_DUNE_LAYERS][5] = {{318, 270, 0.10f, 0.16f, 0.9f}, {92, 262, 0.42f, 0.20f, 0.75f},
+                                                 {404, 306, 0.21f, 0.40f, -0.7f}, {150, 372, 0.22f, 0.15f, 1.3f}};
+  for (int k = 0; k < BG_DUNE_LAYERS; k++) {
+    const float *p = peaks[k];
+    for (int i = 0; i < BG_SIZE; i++) {
+      const float d = i - p[0], a = fabsf(d);
+      // geschwungen: am Gipfel steil, nach außen flach auslaufend
+      waves[k].s[i] = p[1] + a * (d < 0 ? p[2] : p[3]) * (1.35f - 0.35f * fminf(1, a / 260)) + 3 * sinf(i * 0.021f + k * 2) * fminf(1, a / 60);
+      const float down = i - p[1];
+      waves[k].c[i] = p[0] + p[4] * down + fminf(1, fmaxf(0, down) / 40) * 13 * sinf(down * 0.045f);
+    }
+  }
+}
+inline void bgDunes(int x, int y, float d2, BgWave *waves, float &r, float &g, float &b) {
+  static const float bright[BG_DUNE_LAYERS] = {0.62f, 0.80f, 0.90f, 1.0f};
+  const float m = 0.62f + 0.38f * fminf(1, d2 * 1.2f);  // in der Mitte steht Text
+  for (int k = BG_DUNE_LAYERS - 1; k >= 0; k--) {      // vordere Dünen verdecken die hinteren
+    const float depth = y - waves[k].s[x];
+    if (depth < 0) continue;
+    const float side = waves[k].c[y] - x;               // > 0: Lichtseite
+    const float lit = fmaxf(0, fminf(1, side / 2 + 0.5f));
+    const float fade = 1 / (1 + depth / 110);
+    // Windrippen auf der Lichtseite
+    const float w = (depth + side * 0.16f) / (4.5f + k * 1.6f), rip = fabsf(w - floorf(w) - 0.5f) * 2;
+    const float n = (lit * (0.40f + 0.44f * fade + 0.13f * rip * (k ? 1 : 0)) + (1 - lit) * (0.10f + 0.10f * (1 - fade)) +
+                     bgLine(depth, 1.6f) * 0.25f) * bright[k] * m;
+    r = 10 + 148 * n; g = 5 + 78 * n; b = 5 + 30 * n;
+    return;
+  }
+  // Himmel: oben dunkel, über dem Horizont glüht der Staub
+  const float t = fminf(1, y / 285.0f), t3 = t * t * t;
+  r = 11 + 26 * t + 92 * t3 * m; g = 5 + 9 * t + 42 * t3 * m; b = 9 + 9 * t + 8 * t3 * m;
+  if (bgHash(x, y, 61) % 1100 == 0 && t < 0.6f) { r += 90; g += 76; b += 60; }
+  // zwei Monde, der kleine steht vor dem Licht des großen
+  static const float moons[2][4] = {{372, 118, 31, 0.62f}, {425, 168, 11, 0.8f}};
+  for (const float (&o)[4] : moons) {
+    const float dx = x - o[0], dy = y - o[1], q = dx * dx + dy * dy;
+    if (q > (o[2] + 22) * (o[2] + 22)) continue;
+    const float rim = o[2] - sqrtf(q);
+    if (rim <= 0) { const float n = (1 + rim / 22) * 0.10f; r += 235 * n; g += 150 * n; b += 90 * n; continue; }
+    const float cover = fminf(1, rim), shade = 0.45f + 0.55f * fmaxf(0, fminf(1, 0.5f - (dx - dy) / (2 * o[2])));
+    // dunkle Flecken mit weichem Rand
+    const float s1 = hypotf(dx + 0.30f * o[2], dy + 0.22f * o[2]) / o[2], s2 = hypotf(dx - 0.28f * o[2], dy - 0.38f * o[2]) / o[2];
+    const float spot = fminf(1, fmaxf(0, (0.40f - s1) * 6) + fmaxf(0, (0.24f - s2) * 6));
+    const float n = o[3] * shade * (1 - 0.16f * spot);
+    r += (230 * n - r) * cover; g += (176 * n - g) * cover; b += (124 * n - b) * cover;
+  }
+  // Sandwurm: ein Bogen aus Ringen, das Ende verschwindet hinter den Dünen
+  const float wx = x - 214.0f, wy = y - 284.0f, wq = wx * wx + wy * wy;
+  if (wy < 0 && wq > 24 * 24 && wq < 54 * 54) {
+    const float wd = sqrtf(wq), across = (wd - 39) / 13;   // -1 innen bis 1 außen
+    if (fabsf(across) < 1) {
+      const float seg = atan2f(-wy, wx) * 7.5f, ring = seg - floorf(seg);
+      const float n = (0.16f + 0.5f * fmaxf(0, across)) * (ring < 0.22f ? 0.45f : 1);
+      r = 12 + 120 * n; g = 6 + 66 * n; b = 6 + 32 * n;
+    }
+  }
+}
+
 // Zeichnet nach px (BG_SIZE x BG_SIZE, RGB565). waves = 6 Tabellen als
-// Arbeitsspeicher, nur für die Höhenlinien nötig.
+// Arbeitsspeicher, nur für Höhenlinien, Röhre und Wüste nötig.
 // Bricht ab und liefert false, sobald stop(style) zutrifft.
 inline bool backgroundDraw(uint16_t *px, int style, BgWave *waves, bool (*stop)(int) = nullptr) {
   if (style == BG_CRT) bgCrtPrepare(waves);
+  if (style == BG_DUNES) bgDunesPrepare(waves);
   // 4x4-Muster gegen sichtbare Farbstufen, RGB565 hat im Dunkeln nur wenige
   static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
   const float mid = (BG_SIZE - 1) / 2.0f;
@@ -333,6 +400,8 @@ inline bool backgroundDraw(uint16_t *px, int style, BgWave *waves, bool (*stop)(
         bgSunset(x, y, d2, r, g, b);
       } else if (style == BG_HUD) {
         bgHud(x, y, d2, r, g, b);
+      } else if (style == BG_DUNES) {
+        bgDunes(x, y, d2, waves, r, g, b);
       } else {
         float line;
         if (style == BG_HONEYCOMB) {

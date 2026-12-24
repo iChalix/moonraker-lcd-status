@@ -65,14 +65,14 @@ Eingabe schließt sie sich (`CAMERA_TIMEOUT_MS`).
   weniger zu tun.
 
 **Thema:** Standard, Tron, Matrix, Blade Runner, Cyberpunk, Nostromo, LCARS,
-Synthwave oder JARVIS. Ein Thema bestimmt Farben, Formen der Kreise und Ringe und bringt einen eigenen Hintergrund mit. Beim Drehen
+Synthwave, JARVIS oder Dune. Ein Thema bestimmt Farben, Formen der Kreise und Ringe und bringt einen eigenen Hintergrund mit. Beim Drehen
 erscheint die Vorschau, Drücken speichert. Gespeichert wird es wie der Hintergrund
 für jeden Drucker und für die Druckerauswahl. Not-Aus und Fehler sind in jedem
 Thema rot. Vorgabe ist `DEFAULT_THEME` aus `config.h`, eigene Themen lassen sich
 in `Themes.h` ergänzen.
 
 **Hintergrund:** Schwarz, Verlauf, Waben, Höhenlinien, Lichtraster, Code-Regen,
-Neonstadt, Störung, Röhre, Blöcke, Abendsonne oder Technikringe, frei mit
+Neonstadt, Störung, Röhre, Blöcke, Abendsonne, Technikringe oder Wüste, frei mit
 jedem Thema kombinierbar. Beim Drehen erscheint die Vorschau, Drücken speichert, langes Drücken verwirft. Das Display merkt sich
 die Wahl für jeden Drucker einzeln (nach IP-Adresse) und für die Druckerauswahl
 (dort unter **System**), und zwar je Thema. Ohne eigene Wahl gilt der Hintergrund

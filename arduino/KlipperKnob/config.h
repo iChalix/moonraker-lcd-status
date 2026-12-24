@@ -49,7 +49,7 @@
 // 0 = Schwarz, 1 = Verlauf, 2 = Waben, 3 = Hoehenlinien
 #define DEFAULT_BACKGROUND  2
 // Thema, solange keins gewählt ist: 0 = Standard, 1 = Tron, 2 = Matrix, 3 = Blade Runner,
-// 4 = Cyberpunk, 5 = Nostromo, 6 = LCARS, 7 = Synthwave, 8 = JARVIS
+// 4 = Cyberpunk, 5 = Nostromo, 6 = LCARS, 7 = Synthwave, 8 = JARVIS, 9 = Dune
 #define DEFAULT_THEME       0
 #define DISPLAY_BRIGHTNESS  80     // Startwert in Prozent (wird danach gespeichert)
 #define DISPLAY_ROTATION    0      // Startwert: Bild um 0 bis 359 Grad drehen (wird danach gespeichert)
