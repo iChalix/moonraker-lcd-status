@@ -42,7 +42,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
-| System › | Raspberry Pi (Temperatur, Auslastung, Speicher, Spannung), Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit, Gehäuselicht, LED-Anzahl, Thema, Hintergrund, Bild drehen | immer |
+| System › | Raspberry Pi (Temperatur, Auslastung, Speicher, Spannung), Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit › (Display, LEDs), LED-Anzahl, Thema, Hintergrund, Bild drehen | immer |
 
 **Werkzeuge:** Das Display erkennt Werkzeugwechsler an den Makros `T0`, `T1`, …
 und mehrere Extruder an `[extruder1]` usw., höchstens acht. Welches Werkzeug am
@@ -104,7 +104,7 @@ Nach dem Start zeigt das Display alle Drucker im Netz, im Kreis um den Rand
 angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
 „blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
 Fortschrittsring) oder arbeitet, orange heizt auf oder pausiert, rot Fehler, grau Klipper aus oder
-gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit, Gehäuselicht,
+gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit (Display und LEDs),
 LED-Anzahl, Thema und Hintergrund der Druckerauswahl, **Bild drehen** und **WLAN einrichten** (mit Rückfrage). In der
 Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 
@@ -230,7 +230,7 @@ BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
 ## Gehäuselicht (optional)
 
 Ein WS2812B-Streifen im Gehäuse leuchtet in der Farbe des Themas, auch schon in
-der Vorschau. Unter **System → Gehäuselicht** lässt er sich in 10er-Schritten
+der Vorschau. Unter **System → Helligkeit → LEDs** lässt er sich in 10er-Schritten
 dimmen oder ausschalten; wird die Druckerauswahl dunkel, geht er mit aus.
 
 | Stecker „UART“ | Streifen |
@@ -242,12 +242,11 @@ dimmen oder ausschalten; wird die Druckerauswahl dunkel, geht er mit aus.
 
 - Unter **System → LED-Anzahl** die Zahl der LEDs einstellen (bis 60, Vorgabe 21).
   Dabei leuchtet die letzte LED weiß: Ist es die am Ende des Streifens, stimmt die
-  Zahl. „keine“ schaltet das Gehäuselicht ab, der Menüpunkt dafür verschwindet dann.
+  Zahl. „keine“ schaltet das Gehäuselicht ab, der Punkt „LEDs“ unter Helligkeit verschwindet dann.
 - Der Strom des ganzen Streifens bleibt rechnerisch unter `LED_MAX_MA`
   (200 mA), weil er aus derselben USB-Buchse kommt wie der des Displays.
 - Auf der Platine sitzt ein Pegelwandler auf 5 V, laut Elecrows Schaltplan aber
   nur mit 10 kΩ nach 5 V. Der zusätzliche Widerstand macht die Flanken steiler.
-- Noch nicht mit einem echten Streifen getestet.
 
 ## Gehäuse „Reaktor“ (optional)
 

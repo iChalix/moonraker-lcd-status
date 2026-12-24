@@ -53,7 +53,7 @@ enum class Act : uint8_t {
 };
 
 // Untermenüs wie im LCD-Projekt
-enum class MenuId : uint8_t { Main, Home, Move, Heat, ZOffset, Mesh, Fans, Filament, Tools, System,
+enum class MenuId : uint8_t { Main, Home, Move, Heat, ZOffset, Mesh, Fans, Filament, Tools, System, Light,
                                Device };  // Device = System im Startbildschirm, ohne Drucker
 
 struct MenuItem {
@@ -81,6 +81,7 @@ MenuItem menu[MAX_MENU];
 int menuCount = 0;
 int menuSel = 0;
 MenuId menuId = MenuId::Main;
+MenuId lightParent = MenuId::System;  // Helligkeit gibt es in beiden Systemmenüs
 int mainSel = 0;              // Auswahl im Hauptmenü, wenn ein Untermenü offen ist
 
 // Einstellungen, die im Menü gewählt werden (wie im LCD-Projekt)
@@ -1003,12 +1004,7 @@ void buildTools() {
 
 void addDisplayItems() {
   char buf[40];
-  addItem(Act::Brightness, "Helligkeit");
-  if (ledCount > 0) {
-    if (ledLevel) snprintf(buf, sizeof(buf), "Gehaeuselicht: %d %%", ledLevel);
-    else strlcpy(buf, "Gehaeuselicht: aus", sizeof(buf));
-    addItem(Act::LedLight, buf);
-  }
+  addSub(MenuId::Light, "Helligkeit");
   if (ledCount) snprintf(buf, sizeof(buf), "LED-Anzahl: %d", ledCount);
   else strlcpy(buf, "LED-Anzahl: keine", sizeof(buf));
   addItem(Act::LedCount, buf);
@@ -1018,6 +1014,16 @@ void addDisplayItems() {
   addItem(Act::Background, buf);
   snprintf(buf, sizeof(buf), "Bild drehen: %d Grad", rotation);
   addItem(Act::Rotation, buf);
+}
+
+void buildLight() {
+  char buf[40];
+  snprintf(buf, sizeof(buf), "Display: %d %%", brightness);
+  addItem(Act::Brightness, buf);
+  if (ledCount == 0) return;
+  if (ledLevel) snprintf(buf, sizeof(buf), "LEDs: %d %%", ledLevel);
+  else strlcpy(buf, "LEDs: aus", sizeof(buf));
+  addItem(Act::LedLight, buf);
 }
 
 void buildSystem() {
@@ -1053,6 +1059,7 @@ const char *menuTitle() {
       snprintf(title, sizeof(title), "Filament T%d", st.toolActive);
       return title;
     case MenuId::Tools: return st.toolActive == TOOL_NONE ? "Kopf ist leer" : "Werkzeuge";
+    case MenuId::Light: return "Helligkeit";
     case MenuId::System:
     case MenuId::Device: return "System";
     default: break;
@@ -1076,6 +1083,7 @@ void buildMenuItems() {
     case MenuId::Filament: buildFilament(); break;
     case MenuId::Tools: buildTools(); break;
     case MenuId::System: buildSystem(); break;
+    case MenuId::Light: buildLight(); break;
     case MenuId::Device: buildDevice(); break;
   }
 }
@@ -1122,6 +1130,7 @@ const char *menuIcon(const MenuItem &m) {
           snprintf(buf, sizeof(buf), "T%d", st.toolActive);
           return buf;
         case MenuId::System: return LV_SYMBOL_SETTINGS;
+        case MenuId::Light: return ICON_SUN;
         default: return "?";
       }
     case Act::Home: {
@@ -1314,8 +1323,13 @@ void showMenu(bool keepSelection) {
 void showChooser(bool rescan);
 
 // Aus Menüs heraus: zum Startbildschirm oder zur Statusanzeige des Druckers
+// Systemmenü des Startbildschirms, auch in dessen Untermenü
+bool inDeviceMenu() {
+  return menuId == MenuId::Device || (menuId == MenuId::Light && lightParent == MenuId::Device);
+}
+
 void goHome() {
-  if (menuId == MenuId::Device) showChooser(false);
+  if (inDeviceMenu()) showChooser(false);
   else showStatus();
 }
 
@@ -1327,15 +1341,25 @@ void showDeviceMenu() {
 }
 
 void enterSub(MenuId id) {
-  mainSel = menuSel;
+  if (id == MenuId::Light) lightParent = menuId;
+  else mainSel = menuSel;
   menuId = id;
   menuSel = 0;
   renderMenu(false);
 }
 
-// Eine Ebene zurück: Untermenü -> Hauptmenü -> Statusanzeige,
+// Eine Ebene zurück: Helligkeit -> System -> Hauptmenü -> Statusanzeige,
 // vom System des Startbildschirms direkt dorthin
 void menuUp() {
+  if (menuId == MenuId::Light) {
+    menuId = lightParent;
+    renderMenu(false);
+    for (int i = 0; i < menuCount; i++) {
+      if (menu[i].act == Act::Sub && menu[i].arg == (int)MenuId::Light) menuSel = i;
+    }
+    applyMenuSelection(false);
+    return;
+  }
   if (menuId == MenuId::Main || menuId == MenuId::Device) {
     goHome();
     return;
@@ -1453,12 +1477,12 @@ void showEdit(Act a, int arg = 0) {
       editValue = (int)lroundf(st.extrudeFactor * 100);
       break;
     case Act::Brightness:
-      title = "Helligkeit"; unit = "Display";
+      title = "Display"; unit = "Helligkeit";
       editMin = 10; editMax = 100; editStep = 5;
       editValue = brightness;
       break;
     case Act::LedLight:
-      title = "Gehaeuselicht"; unit = "Farbe vom Thema";
+      title = "LEDs"; unit = "Helligkeit";
       editMin = 0; editMax = 100; editStep = 10;
       editValue = ledLevel;
       break;
@@ -1566,7 +1590,7 @@ void sendEdit() {
     case Act::LedLight:
       ledLevel = editValue;
       prefs.putInt("leds", ledLevel);
-      toast("Gehaeuselicht gespeichert", COL_OK, 1500);
+      toast("Helligkeit gespeichert", COL_OK, 1500);
       return;
     case Act::LedCount:
       ledCount = editValue;
@@ -1990,7 +2014,7 @@ void showChooser(bool rescan) {
   lostSince = 0;
   if (!mrChooser(rescan)) queueFullToast();
   // zuletzt gewählten Drucker vorwählen, nach dem Systemmenü wieder System
-  if (menuId == MenuId::Device) strlcpy(chooserKey, "#system", sizeof(chooserKey));
+  if (inDeviceMenu()) strlcpy(chooserKey, "#system", sizeof(chooserKey));
   else if (st.host[0]) strlcpy(chooserKey, st.host, sizeof(chooserKey));
   menuId = MenuId::Main;
   wakeDisplay();
