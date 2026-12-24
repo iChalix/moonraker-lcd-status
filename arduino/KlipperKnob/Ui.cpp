@@ -94,6 +94,8 @@ int editArg = 0;
 
 // Wert einstellen
 Act editAct = Act::Back;
+bool editFromStatus = false;  // von der Statusanzeige angetippt, danach dorthin zurück
+bool editTurned = false;      // seit dem Öffnen gedreht
 bool editLive = false;      // true: jede Rastung wird direkt gesendet
 int editValue = 0, editMin = 0, editMax = 100, editStep = 1;
 int livePending = 0;        // Rastungen, die noch nicht gesendet sind
@@ -116,6 +118,7 @@ uint32_t toolSince = 0;
 // Rückfrage
 Act confirmAct = Act::Back;
 bool confirmYes = false;
+uint32_t confirmAt = 0;       // seit wann die Rückfrage offen ist
 View confirmReturn = View::Status;
 char confirmArg[96] = "";
 int confirmNum = 0;
@@ -1429,6 +1432,10 @@ void renderEdit() {
 }
 
 void showEdit(Act a, int arg = 0) {
+  if (view != View::Edit) {
+    editFromStatus = view == View::Status;
+    editTurned = false;
+  }
   editAct = a;
   editArg = arg;
   editLive = false;
@@ -1556,6 +1563,11 @@ void flushLive() {
   lastLiveSend = millis();
 }
 
+void leaveEdit() {
+  if (editFromStatus) showStatus();
+  else showMenu(true);
+}
+
 void sendEdit() {
   char g[96];
   bool ok = true;
@@ -1663,6 +1675,7 @@ void askConfirm(Act a, const char *title, const char *text, const char *arg = ""
   confirmAct = a;
   confirmNum = num;
   confirmYes = false;  // sicherer Standard
+  confirmAt = millis();
   strlcpy(confirmArg, arg, sizeof(confirmArg));
   lv_label_set_text(cTitle, title);
   lv_label_set_text(cText, text);
@@ -2610,6 +2623,7 @@ void uiRotate(int detents) {
       applyMenuSelection(true);
       break;
     case View::Edit:
+      editTurned = true;
       if (editLive) {
         livePending += detents;
       } else {
@@ -2681,7 +2695,7 @@ void uiPress() {
       }
       if (editLive) flushLive();
       else sendEdit();
-      showMenu(true);
+      leaveEdit();
       break;
     case View::Confirm:
       if (confirmYes) runConfirmed();
@@ -2721,10 +2735,29 @@ bool hit(lv_obj_t *o, int x, int y) {
   return x >= a.x1 - 8 && x <= a.x2 + 8 && y >= a.y1 - 8 && y <= a.y2 + 8;
 }
 
+// Statusanzeige: eine Temperatur öffnet deren Einstellung, ein Werkzeug fragt
+// nach dem Wechsel. false = dort gibt es nichts anzutippen. x und y ab der Mitte.
+bool tapStatus(int x, int y) {
+  if (!ready() || !sessionActive) return false;
+  if (sToolCount > 0 && y >= 18 && y < 60) {
+    const int left = -sToolCount * 23;   // die Werkzeuge stehen im Abstand von 46
+    if (x < left || x >= -left) return false;
+    if (!idle()) toast("Waehrend des Drucks\nkein Wechsel", COL_WARN);
+    else runAction({Act::ToolSelect, (x - left) / 46, ""});
+    return true;
+  }
+  if (y >= 60 && y <= 126 && abs(x) >= 8 && abs(x) <= 175) {
+    runAction({x < 0 ? Act::HotendTemp : Act::BedTemp, 0, ""});
+    return true;
+  }
+  return false;
+}
+
 constexpr uint32_t TAP_GAP_MS = 350;   // Doppeltipper soll nicht gleich im nächsten Menü landen
+constexpr uint32_t TAP_YES_MS = 1000;  // so lange nimmt eine neue Rückfrage kein getipptes „Ja“ an
 constexpr int TAP_CENTER = 125;        // Mitte bis zu diesem Radius wirkt wie der Knopf
 
-// Kreise und Ja/Nein direkt antippen. Überall sonst wirkt Tippen wie der Knopf.
+// Kreise, Ja/Nein, Temperaturen und Werkzeuge direkt antippen. Überall sonst wirkt Tippen wie der Knopf.
 void uiTap(int x, int y) {
   static uint32_t lastTap = 0;
   if (wakeOnly()) return;
@@ -2743,9 +2776,17 @@ void uiTap(int x, int y) {
     const int i = nodeAt(dx, dy, chooserCount(), NODE_RADIUS, NODE_SIZE);
     if (i < 0) return;
     chooserRotate(i - chooserSel);
+  } else if (view == View::Status) {
+    if (tapStatus(dx, dy)) return;
+  } else if (view == View::Edit && editFromStatus && !editTurned) {
+    // Ein zweiter Tipper auf dieselbe Stelle darf nicht gleich heizen
+    toast("Erst drehen oder\nKnopf druecken", COL_WARN, 1500);
+    return;
   } else if (view == View::Confirm) {
     const bool yes = hit(cYes, x, y);
     if (!yes && !hit(cNo, x, y)) return;
+    // „Ja“ liegt z. B. dort, wo eben das Werkzeug angetippt wurde
+    if (yes && now - confirmAt < TAP_YES_MS) return;
     confirmYes = yes;
     renderConfirm();
   }
@@ -2771,7 +2812,7 @@ void uiLongPress() {
       // Bereits gesendete Bewegungen bleiben, nicht gesendete werden verworfen.
       livePending = 0;
       revertEdit();
-      showMenu(true);
+      leaveEdit();
       break;
     case View::Confirm:
       leaveConfirm();

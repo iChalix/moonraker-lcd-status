@@ -157,6 +157,8 @@ erscheinen als rote Einblendung.
 | Drehen | Auswahl oder Wert ändern |
 | Drücken | Öffnen / Bestätigen |
 | Tippen auf einen Kreis, auf „Ja“ oder „Nein“ | wählt direkt, ohne vorher zu drehen; daneben passiert nichts |
+| Tippen auf Hotend- oder Bett-Temperatur (Statusanzeige) | öffnet die Zieltemperatur, auch beim Drucken. Übernommen wird mit dem Knopf oder, nach dem Drehen, durch Tippen |
+| Tippen auf T0, T1, … (Statusanzeige) | Werkzeugwechsel mit Rückfrage, beim Drucken gesperrt |
 | Tippen in die Mitte oder auf andere Ansichten | wie Drücken |
 | Lang drücken (0,7 s) | Zurück / Abbrechen; auf der Statusanzeige: Drucker wechseln |
 | 30 s nichts tun | Zurück zur Statusanzeige |
