@@ -5,7 +5,8 @@
 #     Druck. Zwei Koerper: kapsel_dunkel + kapsel_licht. Fenster und Lamellen liegen
 #     in getrennten Schichten, nur die Front hat beide Farben in einer Schicht.
 #   - halter: Kreuz, mit 3x M3x10 an den Gewindebolzen des Displays und mit 4x M3x8
-#     an den Domen der Kapsel (4 Gewindeeinsaetze M3).
+#     an den Domen der Kapsel (4 Gewindeeinsaetze M3). Pfeil nach oben, Stege und Stift
+#     lassen das Display nur in einer Lage zu; im Display dann "Bild drehen" auf 90 Grad.
 #   - deckel: Rueckwand mit Auflage fuer die Micro-USB-Platine und Ring fuer einen
 #     WS2812B-Streifen (bis 12 mm breit, etwa 165 mm lang, LEDs nach aussen).
 #   - fuss: Wiege mit Kufen, unten eine Tasche fuer Klebegewichte.
@@ -75,6 +76,12 @@ ARM_END = 3.2
 BOLT_SINK = 3.0                        # Schraubenkoepfe versenkt, Abstand zur USB-Platine
 PAD_R, PAD_D, PAD_FRONT = 21.0, 9.5, -20.5
 PAD_ANGLES = (145, 235, 305)           # neben den Domen, weg von den Steckern
+# Anschlag: zwei Stege links und rechts neben den Steckern I2C und UART richten das Display
+# gerade aus. Die drei Bolzen passen auch um 120 Grad verdreht; dann sitzt bei beiden
+# falschen Lagen ein Stecker auf dem Stift, und der Halter liegt nicht an.
+STOP_PLAY, STOP_W, STOP_V, STOP_FRONT = 0.4, 3.0, (14.5, 18.5), -17.5
+PIN_R, PIN_ANGLE, PIN_D = 16.5, 240, 4.0
+ARROW = (5.0, 8.4, 13.4)               # Pfeil nach oben: halbe Breite, Fuss und Spitze (v)
 
 # ------------------------------------------------------------------ Deckel
 COVER_T = 3.6
@@ -199,6 +206,13 @@ def make_holder():
     s = s.common(cyl(DOME_R + ARM_END, 0, 0, w0, 0))
     for u, v in pads():
         s = s.fuse(cyl(PAD_D / 2, u, v, w0, PAD_FRONT))
+    left, right = PLUGS[0][0] - STOP_PLAY, PLUGS[1][1] + STOP_PLAY
+    for u in (left - STOP_W, right):
+        s = s.fuse(box(u, u + STOP_W, STOP_V[0], STOP_V[1], w0, STOP_FRONT))
+    s = s.fuse(cyl(PIN_D / 2, *polar(PIN_R, PIN_ANGLE)[0], w0, STOP_FRONT))
+    a, v0, v1 = ARROW
+    arrow = Part.Face(Part.makePolygon([V(-a, v0, w0), V(a, v0, w0), V(0, v1, w0), V(-a, v0, w0)]))
+    s = s.fuse(arrow.extrude(V(0, 0, HOLDER_T)))
     for u, v in domes() + bolts() + pads():
         s = s.cut(cyl(SCREW_D / 2, u, v, w0 - 1, BOLT_END + 1))
     for u, v in bolts():
@@ -379,9 +393,17 @@ def checks(placed, printed, density=1.24, infill=0.6):
                 out["KOLLISION %s/%s" % (a, b)] = round(v, 2)
     near = lambda a, b: round(placed[a].distToShape(placed[b])[0], 2)
     out["gewinde_mm"] = thread_grip()
-    out["abstand"] = {"halter-usb": near("halter", "usb_platine"), "schrauben-usb": near("schrauben", "usb_platine"),
+    pcb = lambda s: round(local(s).distToShape(cyl(PCB_R, 0, 0, PCB_BACK, PCB_FRONT))[0], 2)
+    out["abstand"] = {"halter-platine": pcb(placed["halter"]), "halter-usb": near("halter", "usb_platine"), "schrauben-usb": near("schrauben", "usb_platine"),
                       "leds-licht": near("leds", "kapsel_licht"), "fuss-display": near("fuss", "display"),
                       "stecker": round(min(placed["halter"].distToShape(world(box(a, b, c, d, PLUG_BACK, PCB_BACK)))[0] for a, b, c, d in PLUGS), 2)}
+    # Verdreht eingebaut muss das Display deutlich anstossen, in der richtigen Lage gar nicht
+    out["display_verdreht_mm3"] = {}
+    for turn in (-5, -2, -1, 0, 1, 2, 5, 120, 240):
+        d = make_display()
+        d.rotate(V(0, 0, 0), V(0, 0, 1), turn)
+        hit = d.common(make_holder())
+        out["display_verdreht_mm3"][turn] = (round(hit.Volume, 1), round(hit.BoundBox.ZLength, 1) if hit.Volume > 0.01 else 0)
     back, up = point(0, 0, -1) - point(0, 0, 0), point(0, 1, 0) - point(0, 0, 0)
     shell = [placed["kapsel_dunkel"], placed["kapsel_licht"]]
 

@@ -252,7 +252,8 @@ dimmen oder ausschalten; wird die Druckerauswahl dunkel, geht er mit aus.
 
 In [`cad/knob_reaktor/`](../../cad/knob_reaktor) liegt ein Tischständer mit 60°
 Neigung: eine runde Kapsel mit Lamellen und Leuchtfenstern, etwa 88 mm breit und
-gut 100 mm hoch und tief. **Bisher nur am Rechner geprüft, noch nicht gedruckt.**
+gut 100 mm hoch und tief. Gedruckt und
+zusammengebaut, der Drehring läuft frei.
 
 | Teil | Farbe | Dateien |
 |---|---|---|
@@ -264,8 +265,12 @@ gut 100 mm hoch und tief. **Bisher nur am Rechner geprüft, noch nicht gedruckt.
 - Die Teile sind für den Druck ohne Stützen ausgelegt. Beide Farben der Kapsel aus demselben Material drucken.
 - Schrauben: 3× M3x10 (Halter am Display), 4× M3x8 (Halter an der Kapsel),
   1× M3x30 oben im Deckel, 2× M3x35 durch Fuß und Deckel, 2 kurze M3 für die
-  USB-Platine; dazu 7 Gewindeeinsätze M3 (4 in der Kapsel, 3 im Halter). Vorher
-  von Hand prüfen, ob M3 in die Messingbolzen des Displays passt.
+  USB-Platine; dazu 7 Gewindeeinsätze M3 (4 in der Kapsel, 3 im Halter).
+- Der Halter hat innen zwei Stege und einen Stift. Er liegt nur an, wenn das Display
+  richtig herum sitzt: Der Pfeil zeigt nach oben, dorthin gehören auch die Stecker I2C
+  und UART. **Diese drei Teile kamen nach dem ersten Druck dazu und sind nur am Rechner geprüft.**
+- In dieser Lage steht das Bild quer: unter **System → Bild drehen** 90 Grad einstellen.
+  Ohne die Stege haben die Schrauben etwas Spiel, dann können es ein paar Grad mehr oder weniger sein.
 - Zusammenbau: Display von vorn einstecken, Halter von hinten anschrauben, Kabel
   stecken, Deckel aufsetzen, Fuß von unten anschieben und verschrauben.
 - Im Deckel ist Platz für einen LED-Streifen bis 12 mm Breite und etwa 16 cm Länge

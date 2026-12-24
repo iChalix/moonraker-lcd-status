@@ -34,7 +34,8 @@ Release einen datierten Abschnitt.
   beim Bewegen und die Info-Seite fehlen noch. Die Druckerbefehle (Heizen,
   Homing, Druckstart usw.) sind noch nicht am Drucker getestet.
 * **Gehäuse „Reaktor“ für KlipperKnob:** Tischständer mit Lamellen und
-  Leuchtfenstern für zweifarbigen Druck, in `cad/knob_reaktor`. Noch nicht gedruckt.
+  Leuchtfenstern für zweifarbigen Druck, in `cad/knob_reaktor`. Der Halter hat einen Anschlag, damit das Display
+  nur in einer Lage passt.
 
 ## [1.19.0] - 2026-12-11
 
