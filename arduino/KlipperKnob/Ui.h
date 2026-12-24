@@ -5,7 +5,8 @@
 // (LVGL ist nicht threadsicher).
 void uiBegin();
 void uiRotate(int detents);      // + im Uhrzeigersinn
-void uiPress();                  // kurzer Druck (Knopf oder Tippen)
+void uiPress();                  // kurzer Druck auf den Knopf
+void uiTap(int x, int y);        // kurz angetippt, Position im Bild (0 bis 479)
 void uiLongPress();              // langer Druck = zurück
 void uiUpdate(const PrinterStatus &status);
 void uiLoop();

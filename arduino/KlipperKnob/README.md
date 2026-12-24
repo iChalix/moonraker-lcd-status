@@ -86,7 +86,7 @@ der Hintergrund darum manchmal etwas später.
 Druck in 1°-Schritten fein ausrichten, der zweite Druck speichert. Langes Drücken
 verwirft. Die Einstellung gilt für das ganze Display. Bei 0, 90, 180 und 270° bleibt das Bild pixelgenau, bei
 allen anderen Winkeln werden Pixel gemischt. Am Display ist dabei kein Unterschied zu
-sehen, auch das Tempo passt.
+sehen, auch das Tempo passt. Auch die Berührungen rechnet das Display mit der Drehung um.
 
 **Bed Mesh anzeigen:** Die Karte zeigt die Messwerte von oben, vorne ist unten.
 Blau ist tief, Rot ist hoch, die beiden Ringe markieren den tiefsten und den
@@ -111,7 +111,7 @@ Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 | Eingabe | Wirkung |
 |---|---|
 | Drehen | nächster Drucker im Kreis |
-| Klick | verbinden, beim Zahnrad das Systemmenü öffnen |
+| Klick oder Kreis antippen | verbinden, beim Zahnrad das Systemmenü öffnen |
 | Lang drücken | Netz sofort neu durchsuchen |
 
 - Gesucht wird, solange die Auswahl offen ist: Den Zustand aller Drucker fragt
@@ -155,7 +155,9 @@ erscheinen als rote Einblendung.
 | Aktion | Wirkung |
 |---|---|
 | Drehen | Auswahl oder Wert ändern |
-| Drücken oder Tippen | Öffnen / Bestätigen |
+| Drücken | Öffnen / Bestätigen |
+| Tippen auf einen Kreis, auf „Ja“ oder „Nein“ | wählt direkt, ohne vorher zu drehen; daneben passiert nichts |
+| Tippen in die Mitte oder auf andere Ansichten | wie Drücken |
 | Lang drücken (0,7 s) | Zurück / Abbrechen; auf der Statusanzeige: Drucker wechseln |
 | 30 s nichts tun | Zurück zur Statusanzeige |
 

@@ -149,6 +149,7 @@ inline void boardLvglBegin() {
 inline bool boardTouchRead(uint16_t &x, uint16_t &y) {
   if (!boardTouch.touched()) return false;
   CST_TS_Point p = boardTouch.getPoint(0);
+  if (!p.z) return false;   // Finger zwischen beiden Abfragen abgehoben
   x = constrain(p.x, 0, SCREEN_WIDTH - 1);
   y = constrain(p.y, 0, SCREEN_HEIGHT - 1);
   return true;

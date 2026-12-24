@@ -2699,6 +2699,59 @@ void uiPress() {
   }
 }
 
+// Angetippter Kreis, wenn n Kreise gleichmäßig verteilt sind (der erste oben),
+// sonst -1. x und y ab der Bildmitte.
+int nodeAt(int x, int y, int n, int radius, int size) {
+  const int reach = size / 2 + 8;
+  int best = -1, bestD = reach * reach + 1;
+  for (int i = 0; i < n; i++) {
+    const float a = (-90.0f + 360.0f * i / n) * (float)M_PI / 180.0f;
+    const int dx = x - (int)lroundf(radius * cosf(a)), dy = y - (int)lroundf(radius * sinf(a));
+    if (dx * dx + dy * dy < bestD) {
+      best = i;
+      bestD = dx * dx + dy * dy;
+    }
+  }
+  return best;
+}
+
+bool hit(lv_obj_t *o, int x, int y) {
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  return x >= a.x1 - 8 && x <= a.x2 + 8 && y >= a.y1 - 8 && y <= a.y2 + 8;
+}
+
+constexpr uint32_t TAP_GAP_MS = 350;   // Doppeltipper soll nicht gleich im nächsten Menü landen
+constexpr int TAP_CENTER = 125;        // Mitte bis zu diesem Radius wirkt wie der Knopf
+
+// Kreise und Ja/Nein direkt antippen. Überall sonst wirkt Tippen wie der Knopf.
+void uiTap(int x, int y) {
+  static uint32_t lastTap = 0;
+  if (wakeOnly()) return;
+  const uint32_t now = millis();
+  if (lastTap && now - lastTap < TAP_GAP_MS) return;
+  lastTap = now;
+
+  const int dx = x - 240, dy = y - 240;
+  const bool center = dx * dx + dy * dy <= TAP_CENTER * TAP_CENTER;
+  if (view == View::Menu && !center) {
+    const int i = nodeAt(dx, dy, menuCount, NODE_RADIUS_MENU, menuNodeSize(menuCount));
+    if (i < 0) return;                 // daneben
+    menuSel = i;
+    applyMenuSelection(true);
+  } else if (view == View::Chooser && !center) {
+    const int i = nodeAt(dx, dy, chooserCount(), NODE_RADIUS, NODE_SIZE);
+    if (i < 0) return;
+    chooserRotate(i - chooserSel);
+  } else if (view == View::Confirm) {
+    const bool yes = hit(cYes, x, y);
+    if (!yes && !hit(cNo, x, y)) return;
+    confirmYes = yes;
+    renderConfirm();
+  }
+  uiPress();
+}
+
 void uiLongPress() {
   if (wakeOnly()) return;
   switch (view) {

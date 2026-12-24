@@ -63,6 +63,7 @@
 #define ENCODER_REVERSE     0      // auf 1 setzen, falls die Drehrichtung falsch ist
 #define ENCODER_FLANKS      2      // Flanken pro Rastung: 2 (gemessen am 2,1"-Board) oder 4
 #define ENCODER_DEBUG       0      // 1 = Drehgeber-Signale über USB ausgeben (115200 Baud)
+#define TOUCH_DEBUG         0      // 1 = Berührungen über USB ausgeben
 #define LONG_PRESS_MS       700    // langer Druck = zurück
 #define MENU_TIMEOUT_MS     30000  // ohne Eingabe zurück zur Statusanzeige
 #define CAMERA_TIMEOUT_MS   300000 // Kamera ohne Eingabe schliessen

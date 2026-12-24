@@ -17,6 +17,14 @@ struct Rotation {
   }
 };
 
+// Rechnet einen Punkt auf dem Glas in das gedrehte Bild zurück, z. B. eine Berührung
+static inline void rotatePoint(const Rotation &r, int &x, int &y) {
+  constexpr float M = (ROT_SIZE - 1) / 2.0f;
+  const float dx = x - M, dy = y - M;
+  x = std::clamp((int)lroundf(M + r.c * dx + r.s * dy), 0, ROT_SIZE - 1);
+  y = std::clamp((int)lroundf(M - r.s * dx + r.c * dy), 0, ROT_SIZE - 1);
+}
+
 // Mischt zwei Farben (RGB565), w = Anteil von b in 1/32. Alle drei Kanäle auf einmal.
 static inline uint32_t rotSpread(uint16_t p) { return (p | ((uint32_t)p << 16)) & 0x07E0F81F; }
 static inline uint32_t rotMix(uint32_t a, uint32_t b, uint32_t w) {

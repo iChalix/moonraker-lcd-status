@@ -66,18 +66,34 @@ static int takeDetents() {
 // ---------------------------------------------------------------
 // Läuft in einem eigenen Task: Zeichnet das Display gerade ein ganzes Bild,
 // ginge ein kurzer Druck sonst verloren. Nur dieser Task nutzt den I2C-Bus.
-enum class Press : uint8_t { Short, Long };
+enum class PressKind : uint8_t { Short, Long, Tap };
+struct Press {
+  PressKind kind;
+  int16_t x, y;      // nur bei Tap: Stelle auf dem Glas, ohne Bilddrehung
+};
+constexpr int TAP_MOVE = 40;   // so viele Pixel darf der Finger dabei wandern
 static QueueHandle_t pressQueue = nullptr;
 
 static void samplePress() {
   static bool raw = false, stable = false, longFired = false;
   static uint32_t changedAt = 0, pressedAt = 0;
+  static bool byTouch = false, moved = false;
+  static int16_t tapX = 0, tapY = 0;
 
   uint32_t now = millis();
   bool knob = boardPcf.digitalRead(P5, true) == LOW;
-  uint16_t x, y;
+  uint16_t x = 0, y = 0;
   bool touch = boardTouchRead(x, y);
   bool down = knob || touch;
+
+  if (down && !raw && !stable) {   // hier beginnt der Druck
+    byTouch = touch && !knob;
+    moved = false;
+    tapX = x;
+    tapY = y;
+  }
+  if (knob) byTouch = false;       // der Knopf geht vor
+  else if (byTouch && touch && (abs(x - tapX) > TAP_MOVE || abs(y - tapY) > TAP_MOVE)) moved = true;
 
   if (down != raw) {
     raw = down;
@@ -89,14 +105,14 @@ static void samplePress() {
       pressedAt = now;
       longFired = false;
     } else if (!longFired) {
-      const Press p = Press::Short;
-      xQueueSend(pressQueue, &p, 0);
+      const Press p = {byTouch ? PressKind::Tap : PressKind::Short, tapX, tapY};
+      if (!byTouch || !moved) xQueueSend(pressQueue, &p, 0);
     }
   }
   if (stable && !longFired && now - pressedAt >= LONG_PRESS_MS) {
     longFired = true;
-    const Press p = Press::Long;
-    xQueueSend(pressQueue, &p, 0);
+    const Press p = {PressKind::Long, 0, 0};
+    if (!byTouch || !moved) xQueueSend(pressQueue, &p, 0);
   }
 }
 
@@ -110,8 +126,16 @@ static void pressTask(void *) {
 static void handlePress() {
   Press p;
   while (xQueueReceive(pressQueue, &p, 0) == pdTRUE) {
-    if (p == Press::Long) uiLongPress();
-    else uiPress();
+    if (p.kind == PressKind::Long) {
+      uiLongPress();
+    } else if (p.kind == PressKind::Short) {
+      uiPress();
+    } else {
+      int x = p.x, y = p.y;
+      rotatePoint(boardRotation, x, y);
+      if (TOUCH_DEBUG) Serial.printf("TAP glas=%d,%d bild=%d,%d\n", p.x, p.y, x, y);
+      uiTap(x, y);
+    }
   }
 }
 
@@ -119,7 +143,7 @@ void boardSetBrightness(int percent) {
   ledcWrite(SCREEN_BACKLIGHT_PIN, constrain(percent, 0, 100) * 255 / 100);
 }
 
-// Der Touch braucht keine Anpassung: Er zählt nur als Druck, die Position ist egal.
+// Berührungen rechnet handlePress() mit derselben Drehung zurück.
 void boardSetRotation(int degrees) {
   boardRotate(degrees);
 }
