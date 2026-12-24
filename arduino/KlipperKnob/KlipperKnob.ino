@@ -127,28 +127,36 @@ void boardSetRotation(int degrees) {
 // ---------------------------------------------------------------
 // Gehäuselicht (WS2812B)
 // ---------------------------------------------------------------
-#if LED_COUNT > 0
 static LedFade ledFade;
-static bool ledReady = false;
+static int ledCount = 0;       // eingestellte Anzahl
+static int ledHighest = 0;     // größte Anzahl seit dem Start, so weit wird gesendet
+static bool ledMark = false;
+static bool ledDirty = false;  // Anzahl geändert: sofort senden
 
-static void ledBegin() {
+// Der Pin wird erst belegt, wenn es einen Streifen gibt
+static bool ledBegin() {
+  static bool tried = false, ready = false;
+  if (tried || ledCount == 0) return ready;
+  tried = true;
   // Alle vier Speicherblöcke: Der Treiber muss seltener nachladen, das
   // verträgt sich besser mit dem Display. Sonst nutzt niemand RMT.
-  ledReady = rmtInit(LED_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10000000);
-  if (!ledReady) Serial.println("Gehaeuselicht: RMT nicht verfuegbar");
+  ready = rmtInit(LED_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10000000);
+  if (!ready) Serial.println("Gehaeuselicht: RMT nicht verfuegbar");
+  return ready;
 }
 
-static void ledSend(LedColor c) {
-  static rmt_data_t data[LED_COUNT * 24];
-  const uint32_t grb = ((uint32_t)c.g << 16) | ((uint32_t)c.r << 8) | c.b;
-  for (int i = 0; i < LED_COUNT * 24; i++) {
+static void ledSend(LedColor color) {
+  static rmt_data_t data[LED_COUNT_MAX * 24];
+  for (int i = 0; i < ledHighest * 24; i++) {
+    const LedColor c = ledAt(i / 24, ledCount, ledMark, color);
+    const uint32_t grb = ((uint32_t)c.g << 16) | ((uint32_t)c.r << 8) | c.b;
     const bool one = (grb >> (23 - i % 24)) & 1;
     data[i].level0 = 1;
     data[i].duration0 = one ? 8 : 4;   // je 0,1 us
     data[i].level1 = 0;
     data[i].duration1 = one ? 4 : 8;
   }
-  rmtWrite(LED_PIN, data, LED_COUNT * 24, 20);
+  rmtWrite(LED_PIN, data, ledHighest * 24, 20);
 }
 
 // Nur bei Änderungen senden, dazu alle 2 s: So verschwindet eine gestörte
@@ -156,26 +164,27 @@ static void ledSend(LedColor c) {
 static void ledLoop() {
   static LedColor shown;
   static uint32_t sentAt = 0;
-  static bool first = true;
-  if (!ledReady) return;
+  if (!ledBegin()) return;
   const uint32_t now = millis();
-  if (!first && now - sentAt < 20) return;
+  if (now - sentAt < 20) return;
   const LedColor c = ledFade.at(now);
-  if (!first && c == shown && now - sentAt < 2000) return;
-  first = false;
+  if (!ledDirty && c == shown && now - sentAt < 2000) return;
+  ledDirty = false;
   shown = c;
   sentAt = now;
   ledSend(c);
 }
 
-void boardSetLeds(uint32_t rgb, int percent) {
-  ledFade.to(ledColor(rgb, percent, LED_COUNT, LED_MAX_MA), millis());
+void boardSetLedCount(int count, bool mark) {
+  ledCount = constrain(count, 0, LED_COUNT_MAX);
+  ledHighest = max(ledHighest, ledCount);
+  ledMark = mark;
+  ledDirty = true;
 }
-#else
-static void ledBegin() {}
-static void ledLoop() {}
-void boardSetLeds(uint32_t, int) {}
-#endif
+
+void boardSetLeds(uint32_t rgb, int percent) {
+  ledFade.to(ledColor(rgb, percent, ledCount, LED_MAX_MA), millis());
+}
 
 void setup() {
   Serial.begin(115200);
@@ -187,7 +196,6 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(ENCODER_A_PIN), onEncoder, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ENCODER_B_PIN), onEncoder, CHANGE);
 
-  ledBegin();
   uiBegin();
   moonrakerBegin();
 

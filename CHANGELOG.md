@@ -27,7 +27,7 @@ Release einen datierten Abschnitt.
   als Farbkarte anzeigen. Hat der Drucker mehrere Werkzeuge, zeigt sie diese an
   und kann sie wechseln und parken. Das Bild einer in Moonraker eingetragenen
   Webcam zeigt sie ebenfalls. Ein WS2812B-Streifen im Gehäuse kann in der Farbe
-  des Themas leuchten (noch nicht mit echtem Streifen getestet). Sitzt das Display
+  des Themas leuchten, die Anzahl der LEDs stellt man im Menü ein (noch nicht mit echtem Streifen getestet). Sitzt das Display
   verdreht im Gehäuse, lässt sich das Bild in 1°-Schritten drehen. Temperatur und
   Auslastung des Raspberry Pi stehen immer oben, Speicher und Spannung unter System. Drucker findet sie
   selbst im Netz, das WLAN richtet man im Browser ein. „Objekt abbrechen“, die Wahl zwischen mehreren Mesh-Profilen, das Tempo

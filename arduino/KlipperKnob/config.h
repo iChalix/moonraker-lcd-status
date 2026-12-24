@@ -54,8 +54,9 @@
 #define DISPLAY_BRIGHTNESS  80     // Startwert in Prozent (wird danach gespeichert)
 #define DISPLAY_ROTATION    0      // Startwert: Bild um 0 bis 359 Grad drehen (wird danach gespeichert)
 // Gehäuselicht: WS2812B-Streifen am UART-Stecker (GND, 5V, RX -> DIN), leuchtet in der
-// Farbe des Themas. 0 LEDs = kein Streifen, dann fehlt auch der Menüpunkt.
-#define LED_COUNT           10
+// Farbe des Themas.
+#define LED_COUNT           21     // Startwert, 0 = kein Streifen (wird danach gespeichert)
+#define LED_COUNT_MAX       60     // so viele lassen sich im Menü einstellen
 #define LED_PIN             44     // RX am UART-Stecker
 #define LED_BRIGHTNESS      50     // Startwert in Prozent (wird danach gespeichert)
 #define LED_MAX_MA          200    // Obergrenze für den Strom des ganzen Streifens

@@ -43,7 +43,7 @@ enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, 
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
-  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, LedLight, Rotation, Background, ThemeSel, Speed, Flow,
+  KlipperRestart, HostReboot, HostShutdown, ChangePrinter, WifiSetup, Brightness, LedLight, LedCount, Rotation, Background, ThemeSel, Speed, Flow,
   Home, ZTilt, Qgl, JogX, JogY, JogZ, MoveStep, MotorsOff,
   Preheat, HotendTemp, BedTemp, Cooldown,
   ZOffset, ZStep, ZReset, ZSave,
@@ -69,6 +69,7 @@ uint32_t lastInputAt = 0;
 uint32_t lastErrorSeq = 0;
 int brightness = DISPLAY_BRIGHTNESS;
 int ledLevel = LED_BRIGHTNESS;   // Gehäuselicht in Prozent, 0 = aus
+int ledCount = LED_COUNT;        // LEDs am Streifen, 0 = keiner
 int rotation = 0;                // Bilddrehung in Grad, 0 bis 359
 bool editFine = false;           // Bild drehen: erst 90-Grad-Schritte, dann 1 Grad
 Preferences prefs;
@@ -489,9 +490,21 @@ void applyRotation(int degrees) {
 }
 
 // Vorschau beim Einstellen verwerfen
+// Beim Einstellen der Anzahl leuchtet der Streifen immer, die letzte LED weiß
+void previewLedCount(int count) {
+  boardSetLedCount(count, true);
+  boardSetLeds(theme->accent, std::max(ledLevel, 30));
+}
+
+void applyLedCount() {
+  boardSetLedCount(ledCount, false);
+  boardSetLeds(theme->accent, ledLevel);
+}
+
 void revertEdit() {
   if (editAct == Act::Brightness) boardSetBrightness(brightness);
   if (editAct == Act::LedLight) boardSetLeds(theme->accent, ledLevel);
+  if (editAct == Act::LedCount) applyLedCount();
   if (editAct == Act::Rotation) applyRotation(rotation);
   if (editAct == Act::Background) applyBackground(background);
   if (editAct == Act::ThemeSel) applyTheme(themeSel);
@@ -991,11 +1004,14 @@ void buildTools() {
 void addDisplayItems() {
   char buf[40];
   addItem(Act::Brightness, "Helligkeit");
-  if (LED_COUNT > 0) {
+  if (ledCount > 0) {
     if (ledLevel) snprintf(buf, sizeof(buf), "Gehaeuselicht: %d %%", ledLevel);
     else strlcpy(buf, "Gehaeuselicht: aus", sizeof(buf));
     addItem(Act::LedLight, buf);
   }
+  if (ledCount) snprintf(buf, sizeof(buf), "LED-Anzahl: %d", ledCount);
+  else strlcpy(buf, "LED-Anzahl: keine", sizeof(buf));
+  addItem(Act::LedCount, buf);
   snprintf(buf, sizeof(buf), "Thema: %s", THEMES[themeSel].name);
   addItem(Act::ThemeSel, buf);
   snprintf(buf, sizeof(buf), "Hintergrund: %s", BG_NAMES[background]);
@@ -1086,6 +1102,7 @@ const char *menuIcon(const MenuItem &m) {
     case Act::WifiSetup: return LV_SYMBOL_WIFI;
     case Act::Brightness: return ICON_SUN;
     case Act::LedLight: return LV_SYMBOL_CHARGE;
+    case Act::LedCount: return "LED";
     case Act::Background: return LV_SYMBOL_IMAGE;
     case Act::Rotation: return LV_SYMBOL_LOOP;
     case Act::ThemeSel: return LV_SYMBOL_TINT;
@@ -1357,6 +1374,7 @@ void renderEdit() {
     else if (editAct == Act::Background) strlcpy(buf, BG_NAMES[editValue], sizeof(buf));
     else if (editAct == Act::ThemeSel) strlcpy(buf, THEMES[editValue].name, sizeof(buf));
     else if (editAct == Act::LedLight && editValue == 0) strlcpy(buf, "aus", sizeof(buf));
+    else if (editAct == Act::LedCount && editValue == 0) strlcpy(buf, "keine", sizeof(buf));
     else snprintf(buf, sizeof(buf), percent ? "%d %%" : "%d", editValue);
     setText(eValue, buf);
 
@@ -1443,6 +1461,12 @@ void showEdit(Act a, int arg = 0) {
       title = "Gehaeuselicht"; unit = "Farbe vom Thema";
       editMin = 0; editMax = 100; editStep = 10;
       editValue = ledLevel;
+      break;
+    case Act::LedCount:
+      title = "LED-Anzahl"; unit = "Letzte LED ist weiss";
+      editMin = 0; editMax = LED_COUNT_MAX; editStep = 1;
+      editValue = ledCount;
+      previewLedCount(editValue);
       break;
     case Act::Rotation:
       title = "Bild drehen"; unit = "Grad, 90er-Schritte";
@@ -1543,6 +1567,12 @@ void sendEdit() {
       ledLevel = editValue;
       prefs.putInt("leds", ledLevel);
       toast("Gehaeuselicht gespeichert", COL_OK, 1500);
+      return;
+    case Act::LedCount:
+      ledCount = editValue;
+      prefs.putInt("ledn", ledCount);
+      applyLedCount();
+      toast("LED-Anzahl gespeichert", COL_OK, 1500);
       return;
     case Act::Rotation:
       rotation = editValue;
@@ -2501,6 +2531,8 @@ void uiBegin() {
   brightness = constrain(prefs.getInt("bright", DISPLAY_BRIGHTNESS), 10, 100);
   boardSetBrightness(brightness);
   ledLevel = constrain(prefs.getInt("leds", LED_BRIGHTNESS), 0, 100);
+  ledCount = constrain(prefs.getInt("ledn", LED_COUNT), 0, LED_COUNT_MAX);
+  boardSetLedCount(ledCount, false);
   rotation = constrain(prefs.getInt("rot", DISPLAY_ROTATION), 0, 359);
   boardSetRotation(rotation);
 
@@ -2561,6 +2593,7 @@ void uiRotate(int detents) {
         else editValue = constrain(editValue + detents * editStep, editMin, editMax);
         if (editAct == Act::Brightness) boardSetBrightness(editValue);
         if (editAct == Act::LedLight) boardSetLeds(theme->accent, editValue);
+        if (editAct == Act::LedCount) previewLedCount(editValue);
         if (editAct == Act::Rotation) applyRotation(editValue);
         if (editAct == Act::Background) applyBackground(editValue);
         if (editAct == Act::ThemeSel && &THEMES[editValue] != theme) {
@@ -2739,7 +2772,10 @@ void uiUpdate(const PrinterStatus &status) {
       if (millis() - lostSince > RECONNECT_MS) {
         char msg[64];
         snprintf(msg, sizeof(msg), "Keine Verbindung zu\n%s", sessionName);
-        if (view == View::Edit) livePending = 0;
+        if (view == View::Edit) {
+          livePending = 0;
+          revertEdit();
+        }
         showChooser(false);
         toast(msg, COL_ERR, 4000);
         return;

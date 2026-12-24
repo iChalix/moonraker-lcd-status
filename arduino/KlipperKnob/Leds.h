@@ -40,6 +40,14 @@ inline LedColor ledColor(uint32_t rgb, int percent, int count, float maxMa) {
   return out;
 }
 
+// Farbe der LED Nummer i. Hinter dem Ende bleibt alles dunkel, damit nach dem
+// Verkleinern der Anzahl keine LED weiterleuchtet.
+inline LedColor ledAt(int i, int count, bool mark, LedColor c) {
+  if (i >= count) return {};
+  if (mark && i == count - 1) return {40, 40, 40};
+  return c;
+}
+
 // Weicher Übergang zwischen zwei Farben
 class LedFade {
  public:
