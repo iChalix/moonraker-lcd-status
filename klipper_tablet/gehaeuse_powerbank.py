@@ -1,0 +1,182 @@
+# Variante des Klipper-Tablets mit magnetischer Powerbank (MagSafe-Ring) statt
+# LiPo-Akku. Front und Rueckwand entstehen aus den Bausteinen von gehaeuse.py.
+#
+#   - Schacht: Rahmen hinten auf der Rueckwand. Die Powerbank liegt mit dem Ring
+#     zum Tablet und haftet an einem aufgeklebten Metallring; hinten offen, zum
+#     Wechseln in die Griffmulden oben und unten fassen.
+#   - Links (von vorn) ist Platz fuer die Stecker: USB-A versorgt das Display,
+#     USB-C laedt die Powerbank bei ausgeklapptem Buegel.
+#   - Buegel wie bei der anderen Variante, der Anschlag sitzt am Schacht.
+#
+# Laenge, Breite und Dicke der Powerbank sind gemessen, die Lage von Ring und
+# Buchsen ist aus Fotos geschaetzt.
+#
+# Ausfuehren:
+#   /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd klipper_tablet/gehaeuse_powerbank.py
+
+import math
+import os
+import sys
+
+import Part
+from FreeCAD import Vector as V
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.environ["TABLET_VARIANTE"] = "powerbank"
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+import gehaeuse as g  # noqa: E402
+from gehaeuse import BACK, BACK_IN, INLAY, INSERT3, OV, box, cyl, fuse, mirror, flip, prism, rect  # noqa: E402
+
+# ------------------------------------------------------------------ Powerbank
+BANK = (104.0, 68.1, 18.0)             # Laenge, Breite, Dicke
+BANK_R = 8.0                           # Eckenradius
+RING_END = 30.0                        # Ringmitte ab dem Ende ohne Anschluesse
+RING = (58.0, 40.0, 0.7)               # Mulde fuer den Metallring: aussen, innen, tief
+PORT_A, PORT_C = -18.5, 17.5           # Lage der Buchsen quer zur Mitte
+AIR = 0.5                              # Spiel je Seite
+
+# ------------------------------------------------------------------ Schacht
+BANK_U1, BANK_V = 57.0, 13.4           # Ende ohne Anschluesse, Mitte
+BANK_U0 = BANK_U1 - BANK[0]
+DEEP = BANK[2] + 0.4
+PACK = BACK - DEEP
+HALF = [(0, 50.4), (72, 50.4), (77, 45.4), (77, -17.5), (71, -23.5), (0, -23.5)]
+POSTS = [(-61.0, 45.0), (-61.0, -18.6), (69.0, 27.0), (69.0, -10.0)]
+PLUGS = (-13.3, 39.4)                  # freier Bereich fuer die Stecker, v
+FEET = [(-67.0, 43.0), (69.0, 43.0)]
+
+# ------------------------------------------------------------------ Buegel
+ARM = 10.0
+EAR = DEEP - ARM - 1.4                 # Dicke der Anschlaege am Schacht
+PIVOT_V, PIVOT_W = 44.6, PACK + ARM / 2
+STAND = [(77.6, 53.6), (85, 53.6), (89, 49.6), (89, -28), (91, -33), (91, -43), (82, -52), (0, -52)]
+STAND_IN = [(0, -39), (68, -39), (77.6, -29.4)]
+STAND_FEET = [(-76.0, -45.0), (76.0, -45.0)]
+MAGNETS = [(-30.0, -45.5), (30.0, -45.5)]
+
+OUT = os.path.join(HERE, "powerbank")
+g.PACK, g.PIVOT_V, g.PIVOT_W, g.POSTS, g.MAGNETS = PACK, PIVOT_V, PIVOT_W, POSTS, MAGNETS
+
+
+def bank(grow=0.0, w1=BACK):
+    s = box(BANK_U0 - grow, BANK_U1 + grow, BANK_V - BANK[1] / 2 - grow, BANK_V + BANK[1] / 2 + grow, w1 - BANK[2], w1)
+    return s.makeFillet(BANK_R, [e for e in s.Edges if abs(e.tangentAt(e.FirstParameter).z) > 0.9])
+
+
+def make_back():
+    u = BANK_U1 - RING_END
+    ring = cyl(RING[0], u, BANK_V, BACK - 1, BACK + RING[2]).cut(cyl(RING[1], u, BANK_V, BACK - 2, BACK + 2))
+    return g.make_back().cut(ring)
+
+
+def make_bay():
+    s = prism(mirror(HALF), PACK, BACK)
+    s = s.makeChamfer(2.0, [e for e in s.Edges if all(abs(q.Point.z - PACK) < 1e-6 for q in e.Vertexes)])
+    ears = [prism(flip([(76, 37), (84, 37), (89, 42), (89, 49.9), (85, 53.9), (76, 53.9)], su, 1), BACK - EAR, BACK) for su in (-1, 1)]
+    hole = bank(AIR, BACK + 1).fuse(bank(AIR, PACK + BANK[2] - 1))
+    s = fuse(s, *ears).cut(hole)
+    v0, v1 = PLUGS
+    cut = [box(-120, BANK_U0 + 10, v0, v1, PACK - 1, BACK + 1).cut(prism(flip(rect(76, 90, 36, 54), -1, 1), BACK - EAR, BACK + 1))]
+    for v in (BANK_V + BANK[1] / 2 + 2, BANK_V - BANK[1] / 2 - 2):   # Griffmulden
+        cut.append(prism([(-24, v - 6), (24, v - 6), (24, v + 6), (-24, v + 6)], PACK + 5, PACK + 10))
+        cut.append(g.loft([(-29, v - 6), (29, v - 6), (29, v + 6), (-29, v + 6)], PACK - 0.01, [(-24, v - 6), (24, v - 6), (24, v + 6), (-24, v + 6)], PACK + 5))
+    cut += [cyl(INSERT3, u, v, BACK - 6.0, BACK + 1) for u, v in POSTS]
+    cut += [cyl(g.FEET_D, u, v, PACK - 1, PACK + g.FEET_T) for u, v in FEET]
+    cut += [Part.makeCylinder(INSERT3 / 2, 10, V(su * 78, PIVOT_V, PIVOT_W), V(-su, 0, 0)) for su in (-1, 1)]
+    s = s.cut(cut).removeSplitter()
+    accent = [prism([(u, v) for u, v in ((63, y), (65, y), (69, y + 5), (65, y + 10), (63, y + 10), (67, y + 5))], PACK, PACK + INLAY)
+              for y in (-3, 8, 19)]
+    accent = Part.makeCompound(accent)
+    return {"schacht": s.cut(accent).removeSplitter(), "schacht_akzent": accent}
+
+
+def make_stand():
+    s = prism(mirror(STAND), PACK, PACK + ARM).cut(
+        prism([(-u, v) for u, v in STAND_IN] + [(-77.6, 60), (77.6, 60)] + STAND_IN[:0:-1], PACK - 1, PACK + ARM + 1))
+    s = s.makeChamfer(1.6, [e for e in s.Edges if all(abs(q.Point.z - PACK) < 1e-6 for q in e.Vertexes)])
+    s = fuse(s, *[cyl(11.0, u, v, PACK + ARM - 1, BACK - 0.4) for u, v in MAGNETS])
+    for t in range(0, int(g.OPEN) + 1, 2):   # Anschlag an den Ohren des Schachts
+        s = s.cut(g.turn(box(-120, 120, 30, 90, BACK - EAR - 0.05, BACK + 60), -t))
+    v0, w0, tilt = g.table()
+    desk = box(-150, 150, v0 - 60, v0, w0 - 200, w0 + 60)
+    desk.rotate(V(0, v0, w0), V(1, 0, 0), -tilt)
+    s = s.cut(g.turn(desk, -g.OPEN))
+    cut = [cyl(g.FEET_D, u, v, PACK - 1, PACK + g.FEET_T) for u, v in STAND_FEET]
+    cut += [cyl(g.MAGNET[0], u, v, BACK - 0.4 - g.MAGNET[1], BACK + 1) for u, v in MAGNETS]
+    for su in (-1, 1):
+        cut.append(Part.makeCylinder(1.7, 30, V(su * 70, PIVOT_V, PIVOT_W), V(su, 0, 0)))
+        cut.append(Part.makeCylinder(3.3, 30, V(su * 85.5, PIVOT_V, PIVOT_W), V(su, 0, 0)))
+    s = s.cut(cut).removeSplitter()
+    accent = [prism(flip([(85.4, -30), (87.4, -30), (87.4, -41.5), (81, -48), (79, -47), (85.4, -40.5)], su, 1), PACK, PACK + INLAY) for su in (-1, 1)]
+    accent = Part.makeCompound(accent)
+    return {"buegel": s.cut(accent).removeSplitter(), "buegel_akzent": accent}
+
+
+def make_plugs():
+    """Platzhalter: Winkelstecker USB-A, gerader Stecker USB-C, Kabel zum Display"""
+    z = BACK - BANK[2] + 5.0
+    a = box(BANK_U0 - 16, BANK_U0, BANK_V + PORT_A - 8, BANK_V + PORT_A + 8, z - 4, z + 4)
+    c = box(BANK_U0 - 25, BANK_U0, BANK_V + PORT_C - 6, BANK_V + PORT_C + 6, z - 3.5, z + 3.5)
+    wire = box(-105, BANK_U0 - 8, -5, -1, BACK - 4.4, BACK - 0.4)
+    return {"stecker_a": a, "stecker_c": c, "kabel": wire}
+
+
+def printable(name, s):
+    if name.startswith(("front", "rueckwand")):
+        return g.printable(name, s)
+    s = s.copy()
+    if name.startswith("schacht"):     # Seite zur Rueckwand aufs Bett
+        s.rotate(V(0, 0, 0), V(1, 0, 0), 180)
+        s.translate(V(0, 0, BACK))
+    else:
+        s.translate(V(0, 0, -PACK))
+    return s
+
+
+def checks(p):
+    b, plugs = bank(), make_plugs()
+    print("Dicke am Schacht %.1f mm" % (g.FACE - PACK))
+    display = g.make_display()
+    names = ("front", "rueckwand", "schacht", "buegel")
+    for n in names:
+        for m, s in dict(plugs, powerbank=b, **display).items():
+            v = p[n].common(s).Volume
+            if v > 0.01:
+                print("  KOLLISION %s / %s: %.1f mm3" % (n, m, v))
+    for i, n in enumerate(names):
+        for m in names[i + 1:]:
+            print("  Ueberschneidung %s / %s: %.2f mm3" % (n, m, p[n].common(p[m]).Volume))
+    print("  Abstand schacht / powerbank %.2f mm" % p["schacht"].distToShape(b)[0])
+    for t in (0, 10, 20, 30, 40, 50, 60, 62):
+        q = g.turn(p["buegel"], t)
+        v = sum(q.common(x).Volume for x in (p["front"], p["rueckwand"], p["schacht"], b))
+        if v > 0.01:
+            print("  Buegel stoesst bei %d Grad an: %.2f mm3" % (t, v))
+    q = g.turn(p["buegel"], g.OPEN + 3)
+    print("  Anschlag: Abstand %.2f mm, weiter offen (+3) Ueberschneidung %.1f mm3, Tablet %.0f Grad geneigt"
+          % (g.turn(p["buegel"], g.OPEN).distToShape(p["schacht"])[0], q.common(p["schacht"]).Volume, g.table()[2]))
+    for n, s in p.items():
+        q = printable(n, s)
+        x = q.BoundBox
+        print("%s: gueltig %s, Koerper %d, %.1f x %.1f x %.1f mm, z ab %.2f, %.1f cm3, Ueberhang %s"
+              % (n, s.isValid(), len(s.Solids), x.XLength, x.YLength, x.ZLength, x.ZMin, s.Volume / 1000, g.steep(q)))
+
+
+def build():
+    p = dict(g.make_front(), rueckwand=make_back(), **make_bay(), **make_stand())
+    os.makedirs(OUT, exist_ok=True)
+    for n, s in p.items():
+        if n.startswith("front"):      # Front wie bei der Variante mit Akku
+            continue
+        q = printable(n, s)
+        g.export_stl(q, os.path.join(OUT, n + ".stl"))
+        q.exportStep(os.path.join(OUT, n + ".step"))
+    preview = os.environ.get("TABLET_VORSCHAU")
+    if preview:
+        for n, s in dict(p, powerbank=bank(), **make_plugs(), **g.make_display()).items():
+            g.export_stl(s, os.path.join(preview, n + ".stl"))
+    checks(p)
+
+
+build()
