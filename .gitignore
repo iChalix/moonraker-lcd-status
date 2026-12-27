@@ -19,3 +19,8 @@ firmware/ble-usb-bridge/build/
 firmware/ble-usb-bridge/managed_components/
 firmware/ble-usb-bridge/sdkconfig
 firmware/ble-usb-bridge/sdkconfig.old
+
+# Druckdateien fuer den Slicer (enthalten eigene Drucker- und Filamentprofile)
+cad/*.3mf
+cad/knob_reaktor/druck/
+klipper_tablet/druck/
