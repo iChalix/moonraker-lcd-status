@@ -175,7 +175,13 @@ int mLaidOut = -1;
 int mSizeShown = 0;
 lv_obj_t *eRing, *eTitle, *eValue, *eUnit, *eInfo, *eHint;
 lv_obj_t *cTitle, *cText, *cNo, *cYes, *cHint;
-lv_obj_t *fRing, *fTitle, *fRoller, *fHint;
+lv_obj_t *fRing, *fTitle, *fIcon, *fImg, *fPrev, *fName, *fNext, *fNext2, *fHint;
+constexpr int FILE_IMG_Y = -126, FILE_NAME_Y = 14;
+lv_image_dsc_t fileImg = {};
+uint8_t *filePx = nullptr;
+enum class ThumbStep : uint8_t { Wanted, Asked, Done };
+ThumbStep fileThumbStep = ThumbStep::Done;
+uint32_t fileThumbAt = 0;
 lv_obj_t *scrSetup, *wTitle, *wQr, *wName, *wInfo, *wHint;
 lv_obj_t *toastLbl;
 uint32_t toastUntil = 0;
@@ -238,26 +244,6 @@ void splitRing(lv_obj_t *parent, int inner, int outer) {
     lv_obj_set_style_line_width(l, 5, 0);
     lv_obj_set_style_line_color(l, col(COL_BG), 0);
   }
-}
-
-lv_obj_t *makeRoller(lv_obj_t *parent) {
-  lv_obj_t *r = lv_roller_create(parent);
-  lv_obj_set_width(r, 380);
-  lv_obj_center(r);
-  lv_roller_set_visible_row_count(r, 5);
-  lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
-  lv_obj_set_style_text_font(r, &lv_font_montserrat_28, LV_PART_MAIN);
-  lv_obj_set_style_text_font(r, &lv_font_montserrat_28, LV_PART_SELECTED);
-  lv_obj_set_style_text_color(r, col(COL_DIM), LV_PART_MAIN);
-  lv_obj_set_style_text_color(r, col(theme->onColor), LV_PART_SELECTED);
-  lv_obj_set_style_text_align(r, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-  lv_obj_set_style_text_line_space(r, 18, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(r, col(COL_ACCENT), LV_PART_SELECTED);
-  lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_PART_SELECTED);
-  lv_obj_set_style_radius(r, std::min(theme->radius, 18), LV_PART_SELECTED);
-  return r;
 }
 
 // Nur neu zeichnen, wenn sich etwas ändert.
@@ -671,6 +657,18 @@ void piText(char *buf, size_t len) {
   if (st.pi.load >= 0) snprintf(buf + used, len - used, "  %.0f %%", st.pi.load);
 }
 
+void showThumb(lv_obj_t *obj, lv_image_dsc_t &d, const uint8_t *px, int w, int h) {
+  d.header.magic = LV_IMAGE_HEADER_MAGIC;
+  d.header.cf = LV_COLOR_FORMAT_ARGB8888;
+  d.header.w = w;
+  d.header.h = h;
+  d.header.stride = w * 4;
+  d.data_size = w * h * 4;
+  d.data = px;
+  lv_image_set_src(obj, &d);
+  lv_obj_invalidate(obj);
+}
+
 // Das Vorschaubild steht links neben der Prozentzahl, beide zusammen mittig.
 // Ohne Bild bleibt die Zahl in der Mitte.
 void renderThumb(bool job, int y) {
@@ -679,15 +677,7 @@ void renderThumb(bool job, int y) {
     int w, h;
     if (thumbPx && moonrakerThumb(thumbPx, w, h)) {
       thumbSeq = st.thumbSeq;
-      thumbImg.header.magic = LV_IMAGE_HEADER_MAGIC;
-      thumbImg.header.cf = LV_COLOR_FORMAT_ARGB8888;
-      thumbImg.header.w = w;
-      thumbImg.header.h = h;
-      thumbImg.header.stride = w * 4;
-      thumbImg.data_size = w * h * 4;
-      thumbImg.data = thumbPx;
-      lv_image_set_src(sThumb, &thumbImg);
-      lv_obj_invalidate(sThumb);
+      showThumb(sThumb, thumbImg, thumbPx, w, h);
     }
   }
   const bool show = job && st.thumbSeq && st.thumbSeq == thumbSeq;
@@ -1810,52 +1800,103 @@ void runConfirmed() {
 void buildFilesScreen() {
   scrFiles = makeScreen();
   fRing = makeRing(scrFiles, 464, 8, COL_ACCENT);
-  fTitle = makeLabel(scrFiles, &lv_font_montserrat_22, 0, -172, 260, COL_DIM);
-  fRoller = makeRoller(scrFiles);
-  lv_obj_set_style_text_font(fRoller, &lv_font_montserrat_22, LV_PART_MAIN);
-  lv_obj_set_style_text_font(fRoller, &lv_font_montserrat_22, LV_PART_SELECTED);
+  fTitle = makeLabel(scrFiles, &lv_font_montserrat_16, 0, -199, 160, COL_DIM);
+  // Bild der gewählten Datei, solange es fehlt ein Dateisymbol
+  fIcon = makeLabel(scrFiles, &lv_font_montserrat_48, 0, FILE_IMG_Y, 100, COL_RING);
+  fImg = lv_image_create(scrFiles);
+  lv_obj_align(fImg, LV_ALIGN_CENTER, 0, FILE_IMG_Y);
+  setHidden(fImg, true);
+
+  // Der gewählte Name steht ganz da, die Nachbarn nur einzeilig
+  fName = makeLabel(scrFiles, &lv_font_montserrat_22, 0, FILE_NAME_Y, 390);
+  lv_obj_set_style_text_color(fName, col(theme->onColor), 0);
+  lv_obj_set_style_bg_color(fName, col(COL_ACCENT), 0);
+  lv_obj_set_style_bg_opa(fName, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(fName, std::min(theme->radius, 18), 0);
+  lv_obj_set_style_pad_ver(fName, 7, 0);
+  lv_obj_set_style_pad_hor(fName, 10, 0);
+  for (lv_obj_t **l : {&fPrev, &fNext, &fNext2}) {
+    *l = makeLabel(scrFiles, &lv_font_montserrat_18, 0, 0, 340, COL_DIM);
+    lv_label_set_long_mode(*l, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(*l, 22);
+  }
   fHint = makeLabel(scrFiles, &lv_font_montserrat_16, 0, 182, 240, COL_DIM);
   lv_label_set_text(fHint, "Lang druecken = zurueck");
 }
 
 int fileItemCount() { return filesWaiting ? 1 : files.count + 1; }  // + "Zurueck"
 
-void applyFileSelection(bool animate) {
-  lv_roller_set_selected(fRoller, fileSel, animate ? LV_ANIM_ON : LV_ANIM_OFF);
-  int n = fileItemCount();
+const char *fileItem(int i) {
+  if (filesWaiting || i < 0 || i > files.count) return "";
+  return i == files.count ? LV_SYMBOL_LEFT " Zurueck" : baseName(files.paths[i]);
+}
+
+void applyFileSelection() {
+  const int n = fileItemCount();
   setRing(fRing, n > 1 ? fileSel * 1000 / (n - 1) : 1000, COL_ACCENT);
+
+  const char *name = filesWaiting ? "..." : fileItem(fileSel);
+  // Lange Namen in kleinerer Schrift, damit sie ganz in das Feld passen
+  const lv_font_t *font = nullptr;
+  for (const lv_font_t *f : {&lv_font_montserrat_22, &lv_font_montserrat_18, &lv_font_montserrat_14}) {
+    lv_point_t size;
+    lv_text_get_size(&size, name, f, 0, 0, 370, LV_TEXT_FLAG_NONE);
+    font = f;
+    if (size.y <= 3 * lv_font_get_line_height(&lv_font_montserrat_22)) break;
+  }
+  lv_obj_set_style_text_font(fName, font, 0);
+  setText(fName, name);
+  setText(fPrev, fileItem(fileSel - 1));
+  setText(fNext, fileItem(fileSel + 1));
+  setText(fNext2, fileItem(fileSel + 2));
+  lv_obj_update_layout(fName);
+  const int half = lv_obj_get_height(fName) / 2;
+  lv_obj_set_y(fPrev, FILE_NAME_Y - half - 15);
+  lv_obj_set_y(fNext, FILE_NAME_Y + half + 17);
+  lv_obj_set_y(fNext2, FILE_NAME_Y + half + 45);
+
+  char title[40];
+  if (filesWaiting) strlcpy(title, "Lade Dateien ...", sizeof(title));
+  else if (!files.ok) strlcpy(title, "Fehler beim Laden", sizeof(title));
+  else if (files.count == 0) strlcpy(title, "Keine Dateien", sizeof(title));
+  else if (fileSel < files.count) snprintf(title, sizeof(title), "%d / %d", fileSel + 1, files.count);
+  else title[0] = '\0';
+  setText(fTitle, title);
+
+  setHidden(fImg, true);
+  setText(fIcon, filesWaiting || fileSel < files.count ? LV_SYMBOL_FILE : "");
+  fileThumbAt = millis();
+  fileThumbStep = !filesWaiting && fileSel < files.count ? ThumbStep::Wanted : ThumbStep::Done;
+}
+
+// Lädt das Bild erst, wenn die Auswahl kurz stehen bleibt. Beim schnellen
+// Drehen würde sonst jede Datei einzeln abgefragt.
+void fileThumbLoop() {
+  if (view != View::Files || fileThumbStep == ThumbStep::Done || fileSel >= files.count) return;
+  const uint32_t now = millis();
+  const char *path = files.paths[fileSel];
+  if (fileThumbStep == ThumbStep::Wanted) {
+    if (now - fileThumbAt < 250) return;
+    fileThumbAt = now;
+    if (mrRequestFileThumb(path)) fileThumbStep = ThumbStep::Asked;
+    return;
+  }
+  if (now - fileThumbAt < 50) return;
+  fileThumbAt = now;
+  if (!filePx) filePx = (uint8_t *)heap_caps_malloc(FILE_THUMB_W * FILE_THUMB_H * 4, MALLOC_CAP_SPIRAM);
+  int w, h;
+  const FileThumb state = filePx ? moonrakerFileThumb(path, filePx, w, h) : FileThumb::None;
+  if (state == FileThumb::Loading) return;
+  fileThumbStep = ThumbStep::Done;
+  if (state == FileThumb::None) return;
+  showThumb(fImg, fileImg, filePx, w, h);
+  setText(fIcon, "");
+  setHidden(fImg, false);
 }
 
 void renderFiles() {
-  if (filesWaiting) {
-    setText(fTitle, "Lade Dateien ...");
-    lv_roller_set_options(fRoller, "...", LV_ROLLER_MODE_NORMAL);
-    fileSel = 0;
-    applyFileSelection(false);
-    return;
-  }
-
-  static char opts[MAX_FILES * 32 + 32];
-  opts[0] = '\0';
-  for (int i = 0; i < files.count; i++) {
-    char name[30];
-    const char *b = baseName(files.paths[i]);
-    if (strlen(b) > 26) snprintf(name, sizeof(name), "%.24s..", b);
-    else strlcpy(name, b, sizeof(name));
-    strlcat(opts, name, sizeof(opts));
-    strlcat(opts, "\n", sizeof(opts));
-  }
-  strlcat(opts, LV_SYMBOL_LEFT " Zurueck", sizeof(opts));
-  lv_roller_set_options(fRoller, opts, LV_ROLLER_MODE_NORMAL);
-
-  char title[40];
-  if (!files.ok) strlcpy(title, "Fehler beim Laden", sizeof(title));
-  else if (files.count == 0) strlcpy(title, "Keine Dateien", sizeof(title));
-  else snprintf(title, sizeof(title), "Neueste %d Dateien", files.count);
-  setText(fTitle, title);
-
-  fileSel = constrain(fileSel, 0, fileItemCount() - 1);
-  applyFileSelection(false);
+  fileSel = filesWaiting ? 0 : constrain(fileSel, 0, fileItemCount() - 1);
+  applyFileSelection();
 }
 
 void showFiles(bool refetch) {
@@ -2687,7 +2728,7 @@ void uiRotate(int detents) {
       break;
     case View::Files:
       fileSel = clampSel(fileSel + detents, fileItemCount());
-      applyFileSelection(true);
+      applyFileSelection();
       break;
     case View::Chooser:
       chooserRotate(detents);
@@ -3001,6 +3042,7 @@ void uiLoop() {
     goHome();
   }
 
+  fileThumbLoop();
   cameraLoop();
   updateBackground();
 

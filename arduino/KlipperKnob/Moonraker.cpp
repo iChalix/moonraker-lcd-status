@@ -24,7 +24,7 @@
 namespace {
 
 enum class CmdType : uint8_t {
-  Gcode, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart, StartPrint, ListFiles, LoadMesh,
+  Gcode, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart, StartPrint, ListFiles, LoadFileThumb, LoadMesh,
   Chooser, SelectPrinter, WifiSetup, Post
 };
 
@@ -62,6 +62,9 @@ int thumbTries = 0;         // so oft wird es noch versucht
 uint8_t *thumbPx = nullptr; // fertig verkleinert, geschützt durch mutex
 int thumbW = 0, thumbH = 0;
 uint32_t thumbCount = 0;
+char filePxFor[96] = "";    // Dateiauswahl: zu dieser Datei gehört filePx, geschützt durch mutex
+uint8_t *filePx = nullptr;  // nullptr = sie hat kein Bild
+int fileW = 0, fileH = 0;
 
 // Nur die Felder, die das Display braucht. Das hält die Antwort klein.
 const char *STATUS_QUERY =
@@ -402,34 +405,33 @@ void addEncoded(String &url, const char *path) {
   }
 }
 
-// Merkt sich das passende Vorschaubild. Dessen Pfad gilt ab dem Ordner der Druckdatei.
-void chooseThumb(JsonArrayConst thumbs) {
+// Pfad des passenden Vorschaubilds, "" = keins. In den Dateidaten gilt er ab dem
+// Ordner der Druckdatei.
+String chooseThumb(const String &file, JsonArrayConst thumbs, int boxW, int boxH) {
   int bw = 0, bh = 0;
   const char *best = nullptr;
   for (JsonObjectConst t : thumbs) {
     const int w = t["width"] | 0, h = t["height"] | 0;
     const char *path = t["relative_path"] | "";
-    if (!path[0] || !thumbBetter(w, h, bw, bh)) continue;
+    if (!path[0] || !thumbBetter(w, h, bw, bh, boxW, boxH)) continue;
     bw = w;
     bh = h;
     best = path;
   }
-  if (!best) return;
-  thumbPath = fileMetaFor.substring(0, fileMetaFor.lastIndexOf('/') + 1) + best;
-  thumbTries = 3;
+  return best ? file.substring(0, file.lastIndexOf('/') + 1) + best : String();
 }
 
-// Lädt das Vorschaubild und verkleinert es für die Statusanzeige
-void loadThumb() {
-  thumbTries--;
+// Lädt ein Vorschaubild und verkleinert es. Der Aufrufer gibt es mit heap_caps_free
+// frei. nullptr = kein Bild, bei retry lohnt ein neuer Versuch.
+uint8_t *fetchThumb(const String &path, int boxW, int boxH, int &w, int &h, bool &retry) {
   String url = "/server/files/gcodes/";
-  addEncoded(url, thumbPath.c_str());
+  addEncoded(url, path.c_str());
   HTTPClient http;
   beginRequest(http, url.c_str(), 2500);
   http.useHTTP10(true);
   const int code = http.GET();
   const int size = code == 200 ? http.getSize() : 0;
-  uint8_t *png = nullptr, *raw = nullptr;
+  uint8_t *png = nullptr, *raw = nullptr, *px = nullptr;
   size_t got = 0;
   if (size > 0 && size <= (int)THUMB_FILE_MAX) png = (uint8_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
   if (png) {
@@ -454,20 +456,60 @@ void loadThumb() {
   const bool complete = png && got == (size_t)size;
   if (complete && pngInfo(png, got, info)) raw = (uint8_t *)heap_caps_malloc(info.rawSize(), MALLOC_CAP_SPIRAM);
   if (raw && pngDecode(png, got, info, raw)) {
-    int w, h;
-    thumbFit(info.w, info.h, w, h);
-    Lock l;
-    if (!thumbPx) thumbPx = (uint8_t *)heap_caps_malloc(THUMB_W * THUMB_H * 4, MALLOC_CAP_SPIRAM);
-    if (thumbPx) {
-      thumbScale(raw, info, thumbPx, w, h);
-      thumbW = w;
-      thumbH = h;
-      shared.thumbSeq = ++thumbCount;
-    }
+    thumbFit(info.w, info.h, boxW, boxH, w, h);
+    px = (uint8_t *)heap_caps_malloc(w * h * 4, MALLOC_CAP_SPIRAM);
+    if (px) thumbScale(raw, info, px, w, h);
   }
   heap_caps_free(raw);
   heap_caps_free(png);
-  if (complete || code >= 400) thumbTries = 0;   // nur bei einem Aussetzer noch einmal
+  retry = !complete && code < 400;   // nur bei einem Aussetzer noch einmal
+  return px;
+}
+
+// Vorschaubild der Druckdatei für die Statusanzeige
+void loadThumb() {
+  thumbTries--;
+  int w = 0, h = 0;
+  bool retry;
+  uint8_t *px = fetchThumb(thumbPath, THUMB_W, THUMB_H, w, h, retry);
+  if (!retry) thumbTries = 0;
+  if (!px) return;
+  Lock l;
+  heap_caps_free(thumbPx);
+  thumbPx = px;
+  thumbW = w;
+  thumbH = h;
+  shared.thumbSeq = ++thumbCount;
+}
+
+// Vorschaubild für die Dateiauswahl
+void loadFileThumb(const char *file) {
+  String url = "/server/files/metadata?filename=", path;
+  addEncoded(url, file);
+  {
+    HTTPClient http;
+    beginRequest(http, url.c_str(), 2500);
+    http.useHTTP10(true);
+    if (http.GET() == 200) {
+      JsonDocument filter;
+      for (const char *k : {"width", "height", "relative_path"}) filter["result"]["thumbnails"][0][k] = true;
+      JsonDocument doc;
+      if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) {
+        path = chooseThumb(file, doc["result"]["thumbnails"], FILE_THUMB_W, FILE_THUMB_H);
+      }
+    }
+    http.end();
+  }
+  int w = 0, h = 0;
+  bool retry = false;
+  uint8_t *px = path.length() ? fetchThumb(path, FILE_THUMB_W, FILE_THUMB_H, w, h, retry) : nullptr;
+  if (!px && retry) px = fetchThumb(path, FILE_THUMB_W, FILE_THUMB_H, w, h, retry);
+  Lock l;
+  heap_caps_free(filePx);
+  filePx = px;
+  fileW = w;
+  fileH = h;
+  strlcpy(filePxFor, file, sizeof(filePxFor));
 }
 
 // Schichtdaten, geschätzte Druckzeit und Vorschaubild der Druckdatei
@@ -485,7 +527,8 @@ void loadFileMeta() {
     JsonDocument doc;
     if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) {
       fileMeta = layerMeta(doc["result"]);
-      chooseThumb(doc["result"]["thumbnails"]);
+      thumbPath = chooseThumb(fileMetaFor, doc["result"]["thumbnails"], THUMB_W, THUMB_H);
+      thumbTries = thumbPath.length() ? 3 : 0;
     }
   }
   http.end();
@@ -1036,6 +1079,7 @@ void publishHost() {
   fileMetaWanted = false;
   thumbTries = 0;
   shared.thumbSeq = 0;
+  filePxFor[0] = '\0';
   shared.hostSet = curHost[0] != '\0';
   strlcpy(shared.host, curHost, sizeof(shared.host));
   shared.port = curPort;
@@ -1080,6 +1124,9 @@ void execute(const Command &c) {
       break;
     case CmdType::ListFiles:
       fetchFiles();
+      break;
+    case CmdType::LoadFileThumb:
+      loadFileThumb(c.arg);
       break;
     case CmdType::LoadMesh:
       fetchMesh();
@@ -1264,6 +1311,24 @@ bool moonrakerThumb(uint8_t *px, int &w, int &h) {
   h = thumbH;
   memcpy(px, thumbPx, w * h * 4);
   return true;
+}
+
+bool mrRequestFileThumb(const char *path) {
+  {
+    Lock l;
+    filePxFor[0] = '\0';   // auch bei derselben Datei neu laden, sie kann ersetzt worden sein
+  }
+  return enqueue(CmdType::LoadFileThumb, path);
+}
+
+FileThumb moonrakerFileThumb(const char *path, uint8_t *px, int &w, int &h) {
+  Lock l;
+  if (strcmp(filePxFor, path)) return FileThumb::Loading;
+  if (!filePx) return FileThumb::None;
+  w = fileW;
+  h = fileH;
+  memcpy(px, filePx, w * h * 4);
+  return FileThumb::Ready;
 }
 
 void moonrakerFiles(FileList &out) {

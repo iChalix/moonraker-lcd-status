@@ -32,7 +32,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Pause / Fortsetzen / Abbrechen | Abbrechen mit Rückfrage | beim Druck |
 | Firmware-Neustart | | Klipper gestoppt |
 | Kamera › | Bild der Webcam | wenn Moonraker eine kennt, auch beim Druck |
-| Drucken › | neueste G-Code-Dateien, Start mit Rückfrage | ohne Druck |
+| Drucken › | neueste G-Code-Dateien mit vollständigem Namen und Vorschaubild, Start mit Rückfrage | ohne Druck |
 | Homing › | Alle Achsen, X und Y, X, Y, Z; Z-Tilt bzw. Gantry ausrichten, falls vorhanden („(ok)“ = schon ausgerichtet) | ohne Druck |
 | Achsen bewegen › | X, Y, Z live bewegen (nach dem Homing), Schritt 0,1/1/10 mm, Motoren aus | ohne Druck |
 | Heizen › | PLA/PETG (ohne Druck), Hotend und Bett einstellen (bis `max_temp`), Abkühlen | Klipper bereit |
@@ -46,7 +46,8 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 
 **Vorschaubild:** Während des Drucks und danach steht links neben der Prozentzahl
 das Bild, das der Slicer in die G-Code-Datei eingebettet hat. Fehlt es, steht die Zahl
-wie sonst in der Mitte. Nötig ist im Slicer ein Vorschaubild als PNG mit mindestens
+wie sonst in der Mitte. In der Dateiauswahl erscheint das Bild der gewählten Datei,
+sobald die Auswahl kurz stehen bleibt. Nötig ist im Slicer ein Vorschaubild als PNG mit mindestens
 64 und höchstens 640 Pixeln Kantenlänge (PrusaSlicer: *Druckereinstellungen → G-Code-Vorschaubilder*,
 z. B. `220x124/PNG`). Es ist ein Standbild des fertigen Modells, keine mitlaufende Schichtansicht.
 

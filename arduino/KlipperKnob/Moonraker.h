@@ -114,6 +114,10 @@ void moonrakerFiles(FileList &out);
 void moonrakerMesh(BedMesh &out);
 // Vorschaubild als ARGB8888, px braucht THUMB_W * THUMB_H * 4 Bytes. false = keins
 bool moonrakerThumb(uint8_t *px, int &w, int &h);
+// Vorschaubild einer Datei der Dateiliste, px braucht FILE_THUMB_W * FILE_THUMB_H * 4 Bytes
+enum class FileThumb : uint8_t { Loading, None, Ready };
+bool mrRequestFileThumb(const char *path);
+FileThumb moonrakerFileThumb(const char *path, uint8_t *px, int &w, int &h);
 
 // Befehle landen in einer Warteschlange und werden im Hintergrund gesendet.
 // Rückgabe false = Warteschlange voll.

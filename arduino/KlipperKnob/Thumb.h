@@ -10,6 +10,7 @@
 #include <cstring>
 
 static constexpr int THUMB_W = 128, THUMB_H = 72;      // Platz neben der Prozentzahl
+static constexpr int FILE_THUMB_W = 184, FILE_THUMB_H = 104;   // und in der Dateiauswahl
 static constexpr int THUMB_MIN = 64;                   // kleinere Bilder sind nur Symbole
 static constexpr int THUMB_MAX = 640;                  // größere kosten zu viel Speicher
 static constexpr size_t THUMB_FILE_MAX = 512 * 1024;
@@ -212,8 +213,8 @@ inline bool pngDecode(uint8_t *png, size_t len, const PngInfo &i, uint8_t *raw) 
 }
 
 // Größe, in der ein Bild in das Feld passt, ohne es zu verzerren oder zu vergrößern
-inline void thumbFit(int w, int h, int &tw, int &th) {
-  const float k = std::min({(float)THUMB_W / w, (float)THUMB_H / h, 1.0f});
+inline void thumbFit(int w, int h, int boxW, int boxH, int &tw, int &th) {
+  const float k = std::min({(float)boxW / w, (float)boxH / h, 1.0f});
   tw = std::max(1, (int)lroundf(w * k));
   th = std::max(1, (int)lroundf(h * k));
 }
@@ -246,10 +247,10 @@ inline void thumbScale(const uint8_t *raw, const PngInfo &i, uint8_t *out, int t
 
 // Welches Bild der Datei passt am besten? Das kleinste, das das Feld füllt, sonst
 // das größte. Rückgabe: besser als das bisher beste (bw x bh, 0 = noch keins)?
-inline bool thumbBetter(int w, int h, int bw, int bh) {
+inline bool thumbBetter(int w, int h, int bw, int bh, int boxW, int boxH) {
   if (std::max(w, h) < THUMB_MIN || w > THUMB_MAX || h > THUMB_MAX) return false;
   if (!bw) return true;
-  const bool fills = w >= THUMB_W || h >= THUMB_H, bestFills = bw >= THUMB_W || bh >= THUMB_H;
+  const bool fills = w >= boxW || h >= boxH, bestFills = bw >= boxW || bh >= boxH;
   if (fills != bestFills) return fills;
   return fills ? w * h < bw * bh : w * h > bw * bh;
 }
