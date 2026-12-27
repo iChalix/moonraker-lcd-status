@@ -2600,6 +2600,7 @@ bool wakeOnly() {
   lastInputAt = millis();
   if (view != View::Chooser || !chooserDimmed) return false;
   wakeDisplay();
+  mrChooser(false);  // inzwischen kann ein Drucker eingeschaltet worden sein
   return true;
 }
 

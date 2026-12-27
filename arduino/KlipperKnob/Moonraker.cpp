@@ -545,6 +545,9 @@ constexpr int MAX_CANDIDATES = 16;
 constexpr uint32_t REFRESH_MS = 2500;        // Zustand aller Drucker abfragen
 constexpr uint32_t MDNS_MS = 30000;          // mDNS-Rundfrage
 constexpr uint32_t PRINTER_TIMEOUT = 15000;  // so lange ohne Antwort: aus der Liste
+constexpr uint32_t SILENT_MS = 15000;        // ausgeschaltete Drucker seltener fragen
+constexpr uint32_t SWEEP_MS = 120000;        // Pause zwischen zwei Suchläufen im Hintergrund
+constexpr int MAX_KNOWN = 8;                 // so viele Adressen merkt sich das Display
 
 struct Candidate {
   char host[16];
@@ -553,6 +556,7 @@ struct Candidate {
   bool known;          // hat schon als Moonraker geantwortet (wird gespeichert)
   bool valid;          // steht gerade in der Liste
   bool dnsTried;       // Router schon nach dem Namen gefragt
+  uint32_t failedAt;   // letzte Abfrage ohne Antwort, 0 = gleich fragen
   FoundPrinter info;
 };
 Candidate cands[MAX_CANDIDATES];
@@ -562,21 +566,33 @@ bool needScan = false;
 bool scannedOnce = false;
 uint32_t lastRefresh = 0;
 uint32_t lastMdns = 0;
+int sweepNext = 0;           // Hintergrundsuche: nächste Adresse, 0 = Pause
+uint32_t sweptAt = 0;
 String knownSaved;
 
 // Ein Befehl wartet (z. B. Auswahl): lange Abläufe abbrechen
 bool commandWaiting() { return uxQueueMessagesWaiting(queue) > 0; }
 
 void addCandidate(const char *host, uint16_t port) {
-  if (!host[0]) return;
+  if (!host[0] || !strcmp(host, "0.0.0.0")) return;
+  if (!port) port = MOONRAKER_PORT;
   for (int i = 0; i < candCount; i++) {
-    if (!strcmp(cands[i].host, host) && cands[i].port == port) return;
+    if (!strcmp(cands[i].host, host) && cands[i].port == port) {
+      cands[i].failedAt = 0;   // hat sich gemeldet: gleich wieder fragen
+      return;
+    }
   }
-  if (candCount >= MAX_CANDIDATES) return;
-  Candidate &c = cands[candCount++];
+  int at = candCount;
+  if (at >= MAX_CANDIDATES) {  // voll: einen ersetzen, der nie ein Drucker war
+    for (at = 0; at < candCount && (cands[at].valid || cands[at].known); at++) {}
+    if (at == candCount) return;
+  } else {
+    candCount++;
+  }
+  Candidate &c = cands[at];
   memset(&c, 0, sizeof(c));
   strlcpy(c.host, host, sizeof(c.host));
-  c.port = port ? port : MOONRAKER_PORT;
+  c.port = port;
 }
 
 // Bekannte Drucker als "ip:port;ip:port" speichern, damit sie beim nächsten
@@ -589,14 +605,25 @@ void loadKnown() {
     String item = sep < 0 ? list : list.substring(0, sep);
     list = sep < 0 ? String() : list.substring(sep + 1);
     int colon = item.indexOf(':');
-    if (colon > 0) addCandidate(item.substring(0, colon).c_str(), item.substring(colon + 1).toInt());
+    if (colon <= 0) continue;
+    const int before = candCount;
+    addCandidate(item.substring(0, colon).c_str(), item.substring(colon + 1).toInt());
+    // Bleibt gemerkt, auch wenn der Drucker gerade aus ist
+    if (candCount > before) cands[before].known = true;
   }
 }
 
 void saveKnown() {
   String list;
+  int tooMany = -MAX_KNOWN;
+  for (int i = 0; i < candCount; i++) tooMany += cands[i].known;
   for (int i = 0; i < candCount; i++) {
     if (!cands[i].known) continue;
+    if (tooMany > 0 && !cands[i].valid) {  // stumme Adressen fallen zuerst weg
+      cands[i].known = false;
+      tooMany--;
+      continue;
+    }
     if (list.length()) list += ';';
     list += String(cands[i].host) + ':' + String(cands[i].port);
   }
@@ -758,11 +785,14 @@ void refreshAll() {
   for (int i = 0; i < candCount; i++) {
     if (commandWaiting()) break;  // Bedienung geht vor
     Candidate &c = cands[i];
+    if (!c.valid && c.failedAt && millis() - c.failedAt < SILENT_MS) continue;
     if (queryCandidate(c)) {
       c.valid = c.known = true;
+      c.failedAt = 0;
       c.info.seenAt = millis();
-    } else if (c.valid && millis() - c.info.seenAt > PRINTER_TIMEOUT) {
-      c.valid = false;
+    } else {
+      c.failedAt = millis() | 1;
+      if (c.valid && millis() - c.info.seenAt > PRINTER_TIMEOUT) c.valid = false;
     }
   }
   publishChooser();
@@ -778,65 +808,86 @@ void discoverMdns() {
   }
 }
 
-// Sucht im eigenen /24-Netz nach offenem Port 7125. Mehrere
-// Verbindungsversuche laufen parallel, ein Durchlauf dauert gut 10 s.
-// Wartet ein Befehl, bricht der Scan ab.
-void scanSubnet() {
+constexpr int SCAN_BATCH = 10;  // lwIP erlaubt höchstens 16 Sockets
+
+// Sucht ab start in zehn Adressen des eigenen /24-Netzes nach offenem Port
+// 7125. Die Verbindungsversuche laufen parallel, das dauert höchstens 0,5 s.
+void scanBatch(int start) {
   IPAddress self = WiFi.localIP();
-  constexpr int BATCH = 10;  // lwIP erlaubt höchstens 16 Sockets
   constexpr uint32_t CONNECT_TIMEOUT_MS = 500;
 
-  for (int start = 1; start < 255; start += BATCH) {
-    if (commandWaiting()) return;
+  int socks[SCAN_BATCH];
+  uint8_t hosts[SCAN_BATCH];
+  bool done[SCAN_BATCH];
+  int cnt = 0;
+  for (int h = start; h < start + SCAN_BATCH && h < 255; h++) {
+    if (h == self[3]) continue;
+    int s = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) continue;
+    lwip_fcntl(s, F_SETFL, lwip_fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(MOONRAKER_PORT);
+    addr.sin_addr.s_addr = (uint32_t)IPAddress(self[0], self[1], self[2], h);
+    lwip_connect(s, (sockaddr *)&addr, sizeof(addr));
+    socks[cnt] = s;
+    hosts[cnt] = h;
+    done[cnt] = false;
+    cnt++;
+  }
+
+  uint32_t t0 = millis();
+  while (millis() - t0 < CONNECT_TIMEOUT_MS) {
+    fd_set wfds;
+    FD_ZERO(&wfds);
+    int maxfd = -1;
+    for (int i = 0; i < cnt; i++) {
+      if (done[i]) continue;
+      FD_SET(socks[i], &wfds);
+      maxfd = std::max(maxfd, socks[i]);
+    }
+    if (maxfd < 0) break;
+
+    timeval tv = {0, 50000};
+    if (lwip_select(maxfd + 1, nullptr, &wfds, nullptr, &tv) <= 0) continue;
+    for (int i = 0; i < cnt; i++) {
+      if (done[i] || !FD_ISSET(socks[i], &wfds)) continue;
+      done[i] = true;
+      int err = 0;
+      socklen_t len = sizeof(err);
+      lwip_getsockopt(socks[i], SOL_SOCKET, SO_ERROR, &err, &len);
+      if (err == 0) {
+        addCandidate(IPAddress(self[0], self[1], self[2], hosts[i]).toString().c_str(),
+                     MOONRAKER_PORT);
+      }
+    }
+  }
+  for (int i = 0; i < cnt; i++) lwip_close(socks[i]);
+}
+
+// Das ganze Netz, gut 10 s. Wartet ein Befehl, bricht der Scan ab.
+bool scanSubnet() {
+  for (int start = 1; start < 255; start += SCAN_BATCH) {
+    if (commandWaiting()) return false;
     setScan(true, (start - 1) * 100 / 254);
+    scanBatch(start);
+  }
+  return true;
+}
 
-    int socks[BATCH];
-    uint8_t hosts[BATCH];
-    bool done[BATCH];
-    int cnt = 0;
-    for (int h = start; h < start + BATCH && h < 255; h++) {
-      if (h == self[3]) continue;
-      int s = lwip_socket(AF_INET, SOCK_STREAM, 0);
-      if (s < 0) continue;
-      lwip_fcntl(s, F_SETFL, lwip_fcntl(s, F_GETFL, 0) | O_NONBLOCK);
-      sockaddr_in addr = {};
-      addr.sin_family = AF_INET;
-      addr.sin_port = htons(MOONRAKER_PORT);
-      addr.sin_addr.s_addr = (uint32_t)IPAddress(self[0], self[1], self[2], h);
-      lwip_connect(s, (sockaddr *)&addr, sizeof(addr));
-      socks[cnt] = s;
-      hosts[cnt] = h;
-      done[cnt] = false;
-      cnt++;
-    }
-
-    uint32_t t0 = millis();
-    while (millis() - t0 < CONNECT_TIMEOUT_MS) {
-      fd_set wfds;
-      FD_ZERO(&wfds);
-      int maxfd = -1;
-      for (int i = 0; i < cnt; i++) {
-        if (done[i]) continue;
-        FD_SET(socks[i], &wfds);
-        maxfd = std::max(maxfd, socks[i]);
-      }
-      if (maxfd < 0) break;
-
-      timeval tv = {0, 50000};
-      if (lwip_select(maxfd + 1, nullptr, &wfds, nullptr, &tv) <= 0) continue;
-      for (int i = 0; i < cnt; i++) {
-        if (done[i] || !FD_ISSET(socks[i], &wfds)) continue;
-        done[i] = true;
-        int err = 0;
-        socklen_t len = sizeof(err);
-        lwip_getsockopt(socks[i], SOL_SOCKET, SO_ERROR, &err, &len);
-        if (err == 0) {
-          addCandidate(IPAddress(self[0], self[1], self[2], hosts[i]).toString().c_str(),
-                       MOONRAKER_PORT);
-        }
-      }
-    }
-    for (int i = 0; i < cnt; i++) lwip_close(socks[i]);
+// Dasselbe unauffällig im Hintergrund, je Aufruf ein Stück. So taucht auch ein
+// Drucker auf, der erst nach dem Display eingeschaltet wurde.
+void sweepStep() {
+  if (!sweepNext) {
+    if (millis() - sweptAt < SWEEP_MS) return;
+    sweepNext = 1;
+  }
+  scanBatch(sweepNext);
+  sweepNext += SCAN_BATCH;
+  if (sweepNext >= 255) {
+    sweepNext = 0;
+    sweptAt = millis();
+    lastRefresh = 0;            // Gefundene gleich abfragen
   }
 }
 
@@ -849,8 +900,11 @@ void chooserStep() {
     refreshAll();                 // bekannte Drucker gleich anzeigen
     discoverMdns();
     refreshAll();
-    scanSubnet();
-    scannedOnce = true;
+    if (scanSubnet()) {
+      scannedOnce = true;
+      sweepNext = 0;
+      sweptAt = millis();
+    }
     setScan(false, 100);
     lastMdns = millis();
     lastRefresh = 0;
@@ -864,12 +918,15 @@ void chooserStep() {
     discoverMdns();
     lastMdns = millis();
   }
+  if (!commandWaiting()) sweepStep();
 }
 
 void startChooser(bool rescan) {
   chooserActive = true;
   needScan = rescan || !scannedOnce;
   lastRefresh = 0;
+  sweepNext = 1;                            // im Hintergrund neu suchen
+  for (int i = 0; i < candCount; i++) cands[i].failedAt = 0;
   addCandidate(curHost, curPort);           // zuletzt gewählter Drucker
   addCandidate(MOONRAKER_HOST, MOONRAKER_PORT);
   publishChooser();

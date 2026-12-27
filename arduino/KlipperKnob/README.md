@@ -116,10 +116,12 @@ Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 
 - Gesucht wird, solange die Auswahl offen ist: Den Zustand aller Drucker fragt
   das Display alle 2,5 s ab, per mDNS fragt es alle 30 s, das Netz durchsucht
-  es (Port 7125, etwa 10–20 s) einmal pro Start und bei langem Drücken.
+  es (Port 7125, etwa 10–20 s) beim Start und bei langem Drücken, danach alle
+  2 Minuten im Hintergrund und jedes Mal, wenn man das dunkle Display aufweckt.
+  Ein später eingeschalteter Drucker taucht so von selbst auf.
   Ein Drucker, der 15 s nicht antwortet, verschwindet aus dem Kreis.
-- Gefundene Drucker merkt sich das Display; beim nächsten Start sind sie
-  sofort da. Der zuletzt gewählte ist vorausgewählt.
+- Gefundene Drucker merkt sich das Display (bis zu 8), auch wenn sie gerade aus
+  sind; beim nächsten Start sind sie sofort da. Der zuletzt gewählte ist vorausgewählt.
 - **Langes Drücken auf der Statusanzeige** führt zurück zur Auswahl, auch
   während eines Drucks. Der Drucker druckt dabei einfach weiter.
 - Antwortet der gewählte Drucker 15 s lang nicht (Pi aus, WLAN weg), geht
