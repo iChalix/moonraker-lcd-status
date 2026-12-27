@@ -9,7 +9,7 @@
 #     Rueckwand trennt den Akku von der Elektronik.
 #   - Buegel: klappt als Tischstaender aus, 2x M3x16 seitlich in den Ruecken,
 #     Anschlag bei OPEN Grad, eingeklappt halten ihn Magnete 6x2.
-#   - Licht: je Seite 2x 2 LEDs vom WS2812B-Streifen (10 mm breit, 60 LEDs/m)
+#   - Licht: je Seite 2x 4 LEDs vom WS2812B-Streifen (12 mm breit, 144 LEDs/m)
 #     hinter durchscheinenden Segmenten, die um die Kante greifen.
 #
 # Die Masse des Displays stammen aus dem 3D-Modell, der Platinendatei (V3.0) und
@@ -51,7 +51,7 @@ BATTERY_AIR = (2.5, 2.5, 1.0)          # der Akku darf etwas dicker werden
 
 # ------------------------------------------------------------------ Gehaeuse
 WALL = 2.4
-MARGIN_U, MARGIN_V = 10.6, 1.0         # seitlich Platz fuer LED-Streifen, Akkustecker, Antenne
+MARGIN_U, MARGIN_V = 13.0, 1.0         # seitlich Platz fuer LED-Streifen, Akkustecker, Antenne
 IU, IV = PCB[0] / 2 + MARGIN_U, PCB[1] / 2 + MARGIN_V
 OU, OV = IU + WALL, IV + WALL
 CORNER = 10.0
@@ -62,14 +62,16 @@ RIM, RIM_T, PLAY = 1.5, 1.1, 0.2       # Falz zwischen Front und Rueckwand
 BACK_IN, BACK = -13.4, -15.6
 VIEW = 1.5                             # Rand um das sichtbare Bild
 INSERT3, INSERT25 = 4.0, 3.5
-CASE_SCREWS = [(su * 96.0, sv * 47.2) for su in (-1, 1) for sv in (-1, 1)]
+CASE_SCREWS = [(su * 98.4, sv * 47.2) for su in (-1, 1) for sv in (-1, 1)]
 SINK = 1.5
 USB_HOLE, USB_WALL = (13.6, 8.0), 1.6  # Tunnel fuer den ganzen Stecker
 SLIT = PCB[0] / 2 + 0.7
 CABLE = (-57.0, 16.0, 10.0, 8.0)       # Durchgang fuer den Akkustecker
 
 # ------------------------------------------------------------------ Licht
-LED_V = (17.5, 17.5 + 1000 / 60)       # zwei LEDs je Gruppe, oben und unten
+LED_V = (17.5, 34.2)                   # Mitte der Leuchtsegmente, oben und unten
+LED_STEP, LED_N = 1000 / 144, 4        # LED-Abstand, LEDs je Streifenstueck (zwei je Segment)
+STRIP = (91.1, 103.1)                  # Streifen quer: von, bis
 STRIP_W = -5.3                         # Vorderseite des Streifens
 GLOW_U, GLOW_W = 93.5, -3.5            # Segmente: ab u bis um die Kante, Tiefe
 INLAY = 0.6                            # Tiefe der Farbeinlagen
@@ -208,7 +210,7 @@ def make_front():
     add += [cyl(7.0, su * HOLES[0], sv * HOLES[1], PCB_FRONT, FACE_IN + 0.1) for su in (-1, 1) for sv in (-1, 1)]
     add += [cyl(7.2, u, v, SPLIT, FACE_IN + 0.1).common(hull) for u, v in CASE_SCREWS]
     mid = sum(LED_V) / 2
-    for su in (-1, 1):                 # Kammern: jede LED leuchtet nur in ihr Segment
+    for su in (-1, 1):                 # Kammern: jedes LED-Paar leuchtet nur in sein Segment
         for sv in (-1, 1):
             for v in (LED_V[0] - 7.9, mid, LED_V[1] + 7.9):
                 add.append(prism(flip(rect(91.0, IU + 0.1, v - 0.5, v + 0.5), su, sv), STRIP_W, FACE_IN + 0.1))
@@ -241,8 +243,8 @@ def make_back():
     inside = slab(RIM_T + PLAY, BACK, SPLIT)
     add = [b.common(inside) for b in body] + [cyl(5.6, u, v, BACK_IN - 0.1, KEYS_W - 0.8) for u, v in KEYS] + [cyl(7.2, u, v, BACK_IN - 0.1, SPLIT).common(inside) for u, v in CASE_SCREWS]
     for su in (-1, 1):                 # Stuetzen halten den LED-Streifen
-        for v in (-41, -11, 11, 41):
-            add.append(prism(flip(rect(93.5, 98.5, v - 1.5, v + 1.5), su, 1), BACK_IN - 0.1, STRIP_W - 0.6))
+        for v in (-38, -13.7, 13.7, 38):
+            add.append(prism(flip(rect(94.6, 99.6, v - 1.5, v + 1.5), su, 1), BACK_IN - 0.1, STRIP_W - 0.6))
     add += [cyl(MAGNET[0] + 2.8, u, v, BACK_IN - 0.1, BACK + 0.8 + MAGNET[1]) for u, v in MAGNETS]
     s = fuse(s, *add)
     cut = list(hole) + [cyl(2.4, u, v, BACK - 1, 0) for u, v in KEYS]
@@ -346,8 +348,10 @@ def make_display():
     parts += [box(u - 6, u + 6, y - 8, y, PARTS_BACK, PCB_BACK) for u in HEADERS_U]
     for su in (-1, 1):                 # LED-Streifen
         for sv in (-1, 1):
-            parts.append(prism(flip(rect(91.1, 101.0, LED_V[0] - 8.3, LED_V[1] + 8.3), su, sv), STRIP_W - 0.4, STRIP_W - 0.02))
-            parts += [prism(flip(rect(93.5, 98.5, v - 2.5, v + 2.5), su, sv), STRIP_W, STRIP_W + 1.6) for v in LED_V]
+            mid, u = sum(LED_V) / 2, sum(STRIP) / 2
+            parts.append(prism(flip(rect(STRIP[0], STRIP[1], mid - LED_N * LED_STEP / 2, mid + LED_N * LED_STEP / 2), su, sv), STRIP_W - 0.4, STRIP_W - 0.02))
+            parts += [prism(flip(rect(u - 2.5, u + 2.5, v - 2.5, v + 2.5), su, sv), STRIP_W, STRIP_W + 1.6)
+                      for v in [mid + (i - (LED_N - 1) / 2) * LED_STEP for i in range(LED_N)]]
     parts += [box(u - 1.5, u + 1.5, v - 2.6, v + 2.6, KEYS_W, PCB_BACK) for u, v in KEYS]
     return {"glas": glass, "bild": image, "platine": pcb, "bauteile": Part.makeCompound(parts)}
 

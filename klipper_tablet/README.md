@@ -9,7 +9,7 @@ Beispiel.
 | Display | Elecrow CrowPanel 7.0" Basic, `DIS08070H` V3.0, 800 × 480, Touch |
 | Modul | ESP32-S3-WROOM-1-N4R8 (4 MB Flash, 8 MB PSRAM) |
 | Akku | LiPo 656090, 3,7 V, 5000 mAh, 90 × 60 × 6,5 mm, Schutzschaltung, JST PH 2.0 |
-| Licht | WS2812B-Streifen, 10 mm breit, 60 LEDs/m: 4 Stücke mit je 2 LEDs |
+| Licht | WS2812B-Streifen, 12 mm breit, 144 LEDs/m: 4 Stücke mit je 4 LEDs |
 
 ## Gehäuse
 
@@ -18,7 +18,7 @@ Beispiel.
 ![Bügel eingeklappt](bilder/eingeklappt.png)
 ![Aufbau](bilder/explosion.png)
 
-Außenmaß 207 × 111 mm, 18 mm dick, am Akkufach 27 mm. Mit ausgeklapptem Bügel
+Außenmaß 212 × 111 mm, 18 mm dick, am Akkufach 27 mm. Mit ausgeklapptem Bügel
 steht das Tablet um 31° nach hinten geneigt.
 
 Die Displaymaße stammen aus dem 3D-Modell, der Platinendatei (V3.0) und der
@@ -30,7 +30,7 @@ rechnet mit 5,5 mm (`PCB_FRONT` im Skript).
 BOOT (oben) und RESET (darunter) werden mit einem Stift durch die zwei kleinen
 Löcher in der Rückwand gedrückt.
 
-Alle Teile mit der Außenseite aufs Bett, ohne Stützen. Das Bett muss 207 × 111 mm
+Alle Teile mit der Außenseite aufs Bett, ohne Stützen. Das Bett muss 212 × 111 mm
 fassen. Die Dateien eines Teils gehören zusammen:
 
 | Teil | Grundfarbe | Weitere Farben |
