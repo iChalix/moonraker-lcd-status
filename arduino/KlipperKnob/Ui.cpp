@@ -39,7 +39,7 @@ lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
 // ---------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------
-enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh, Camera, Pi };
+enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh, Camera, Pi, Thumb };
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
@@ -834,6 +834,122 @@ void renderStatus() {
   setHidden(sEnd, !end);
   setHidden(sEndDate, !end);
   setHidden(sHint, end);
+}
+
+// ---------------------------------------------------------------
+// Große Ansicht des Vorschaubilds, sie zoomt aus der Statusanzeige heraus
+// ---------------------------------------------------------------
+// Den Zoom zeichnet boardZoom direkt in den Bildspeicher. LVGL übernimmt erst
+// wieder, wenn das Bild steht.
+lv_obj_t *zBack = nullptr, *zImg;   // Bildschirm der großen Ansicht, nullptr = zu
+lv_image_dsc_t zoomImg = {};
+uint16_t *zoomSmall = nullptr;      // kleines Bild als Vorlage für den Zoom
+int zoomSmallW = 0, zoomSmallH = 0;
+uint16_t *zoomBig = nullptr;        // Inhalt der großen Ansicht
+uint32_t zoomSeq = 0, zoomAt = 0;
+char zoomPath[96] = "";
+ThumbStep zoomLoad = ThumbStep::Done;   // Nachladen des scharfen Bilds
+constexpr int THUMB_ZOOM_MS = 320;
+
+void zoomContent(uint16_t *px, int w, int h) {
+  zoomImg.header.magic = LV_IMAGE_HEADER_MAGIC;
+  zoomImg.header.cf = LV_COLOR_FORMAT_RGB565;
+  zoomImg.header.w = w;
+  zoomImg.header.h = h;
+  zoomImg.header.stride = w * 2;
+  zoomImg.data_size = w * h * 2;
+  zoomImg.data = (const uint8_t *)px;
+  lv_image_set_src(zImg, &zoomImg);
+  lv_obj_invalidate(zImg);
+  heap_caps_free(zoomBig);
+  zoomBig = px;
+}
+
+void zoomThumb(bool open) {
+  const ZoomImage image = {zoomSmall, zoomSmallW, zoomSmallH, lv_color_to_u16(col(COL_BG))};
+  const ZoomPlace small = {(float)lv_obj_get_style_x(sThumb, LV_PART_MAIN), (float)lv_obj_get_style_y(sThumb, LV_PART_MAIN),
+                           (float)zoomSmallW};
+  const ZoomPlace big = {0, 0, (float)zoomImg.header.w};
+  if (open) boardZoom(image, small, big, THUMB_ZOOM_MS);
+  else boardZoom(image, big, small, THUMB_ZOOM_MS);
+}
+
+void removeThumb() {
+  if (!zBack) return;
+  if (lv_screen_active() == zBack) lv_screen_load(scrStatus);
+  lv_obj_delete(zBack);
+  zBack = nullptr;
+  heap_caps_free(zoomSmall);
+  heap_caps_free(zoomBig);
+  zoomSmall = zoomBig = nullptr;
+  zoomLoad = ThumbStep::Done;
+}
+
+void openThumb() {
+  removeThumb();
+  zoomSmallW = thumbImg.header.w;
+  zoomSmallH = thumbImg.header.h;
+  int w, h;
+  thumbFitBig(zoomSmallW * 8, zoomSmallH * 8, w, h);
+  const size_t bytes = zoomSmallW * zoomSmallH * 2;
+  zoomSmall = (uint16_t *)heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!zoomSmall) zoomSmall = (uint16_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+  uint16_t *px = (uint16_t *)heap_caps_malloc(w * h * 2, MALLOC_CAP_SPIRAM);
+  if (!zoomSmall || !px) {
+    heap_caps_free(zoomSmall);
+    heap_caps_free(px);
+    zoomSmall = nullptr;
+    return;
+  }
+  thumbFlatten(thumbPx, zoomSmallW * zoomSmallH, COL_BG, zoomSmall);
+  thumbFrame(zoomSmall, zoomSmallW, zoomSmallH, px, w, h);   // steht nach dem Zoom, bis das scharfe da ist
+
+  zBack = makeScreen();
+  zImg = lv_image_create(zBack);
+  lv_obj_center(zImg);
+  zoomContent(px, w, h);
+  lv_label_set_text(makeLabel(zBack, &lv_font_montserrat_18, 0, 160, 290, COL_DIM), baseName(st.filename));
+  strlcpy(zoomPath, st.filename, sizeof(zoomPath));
+  zoomSeq = thumbSeq;
+  zoomThumb(true);
+  loadScreen(zBack, View::Thumb);
+  // Erst nach dem Zoom laden, das Entpacken würde ihn bremsen
+  zoomLoad = ThumbStep::Wanted;
+}
+
+void closeThumb() {
+  view = View::Status;
+  if (!zBack) return;
+  zoomThumb(false);
+  removeThumb();
+}
+
+void thumbLoop() {
+  if (!zBack) return;
+  // Anzeige gewechselt, Druck zu Ende, neue Datei oder Verbindung weg
+  if (view != View::Thumb || thumbSeq != zoomSeq || lv_obj_has_flag(sThumb, LV_OBJ_FLAG_HIDDEN)) {
+    if (view == View::Thumb) view = View::Status;
+    removeThumb();
+    return;
+  }
+  if (zoomLoad == ThumbStep::Done || millis() - zoomAt < 50) return;
+  zoomAt = millis();
+  if (zoomLoad == ThumbStep::Wanted) {
+    if (mrRequestFileThumb(zoomPath, true)) zoomLoad = ThumbStep::Asked;
+    return;
+  }
+  int w, h;
+  uint8_t *argb = nullptr;
+  const FileThumb state = moonrakerFileThumb(zoomPath, true, argb, w, h);
+  if (state == FileThumb::Loading) return;
+  zoomLoad = ThumbStep::Done;
+  if (state == FileThumb::None) return;     // dann bleibt das vergrößerte kleine
+  uint16_t *px = (uint16_t *)heap_caps_malloc(w * h * 2, MALLOC_CAP_SPIRAM);
+  if (px) {
+    thumbFlatten(argb, w * h, COL_BG, px);
+    zoomContent(px, w, h);
+  }
+  heap_caps_free(argb);
 }
 
 void showStatus() {
@@ -1878,17 +1994,19 @@ void fileThumbLoop() {
   if (fileThumbStep == ThumbStep::Wanted) {
     if (now - fileThumbAt < 250) return;
     fileThumbAt = now;
-    if (mrRequestFileThumb(path)) fileThumbStep = ThumbStep::Asked;
+    if (mrRequestFileThumb(path, false)) fileThumbStep = ThumbStep::Asked;
     return;
   }
   if (now - fileThumbAt < 50) return;
   fileThumbAt = now;
-  if (!filePx) filePx = (uint8_t *)heap_caps_malloc(FILE_THUMB_W * FILE_THUMB_H * 4, MALLOC_CAP_SPIRAM);
   int w, h;
-  const FileThumb state = filePx ? moonrakerFileThumb(path, filePx, w, h) : FileThumb::None;
+  uint8_t *px = nullptr;
+  const FileThumb state = moonrakerFileThumb(path, false, px, w, h);
   if (state == FileThumb::Loading) return;
   fileThumbStep = ThumbStep::Done;
   if (state == FileThumb::None) return;
+  heap_caps_free(filePx);
+  filePx = px;
   showThumb(fImg, fileImg, filePx, w, h);
   setText(fIcon, "");
   setHidden(fImg, false);
@@ -2618,6 +2736,7 @@ void buildScreens() {
 // bauen: Beides zugleich bräuchte zu viel internen Speicher. Der Aufrufer
 // lädt danach seinen Bildschirm.
 void rebuildUi() {
+  removeThumb();
   lv_obj_t *blank = lv_obj_create(nullptr);
   lv_screen_load(blank);
   for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrPi, scrCamera, scrChooser, scrSetup}) {
@@ -2688,6 +2807,9 @@ void uiRotate(int detents) {
     case View::Mesh:
     case View::Pi:
       break;
+    case View::Thumb:
+      closeThumb();
+      break;
     case View::Camera:
       cameraZoomSel = clampSel(cameraZoomSel + detents, CAM_ZOOMS);
       cameraZoomAt = millis();
@@ -2741,6 +2863,9 @@ void uiRotate(int detents) {
 void uiPress() {
   if (wakeOnly()) return;
   switch (view) {
+    case View::Thumb:
+      closeThumb();
+      break;
     case View::Mesh:
     case View::Pi:
     case View::Camera:
@@ -2814,10 +2939,14 @@ bool hit(lv_obj_t *o, int x, int y) {
   return x >= a.x1 - 8 && x <= a.x2 + 8 && y >= a.y1 - 8 && y <= a.y2 + 8;
 }
 
-// Statusanzeige: eine Temperatur öffnet deren Einstellung, ein Werkzeug fragt
-// nach dem Wechsel. false = dort gibt es nichts anzutippen. x und y ab der Mitte.
+// Statusanzeige: das Vorschaubild wird groß, eine Temperatur öffnet deren
+// Einstellung, ein Werkzeug fragt nach dem Wechsel. false = dort gibt es nichts anzutippen. x und y ab der Mitte.
 bool tapStatus(int x, int y) {
   if (!ready() || !sessionActive) return false;
+  if (!lv_obj_has_flag(sThumb, LV_OBJ_FLAG_HIDDEN) && hit(sThumb, x + 240, y + 240)) {
+    openThumb();
+    return true;
+  }
   if (sToolCount > 0 && y >= 18 && y < 60) {
     const int left = -sToolCount * 23;   // die Werkzeuge stehen im Abstand von 46
     if (x < left || x >= -left) return false;
@@ -2875,6 +3004,9 @@ void uiTap(int x, int y) {
 void uiLongPress() {
   if (wakeOnly()) return;
   switch (view) {
+    case View::Thumb:
+      closeThumb();
+      break;
     case View::Mesh:
     case View::Pi:
     case View::Camera:
@@ -3042,6 +3174,7 @@ void uiLoop() {
     goHome();
   }
 
+  thumbLoop();
   fileThumbLoop();
   cameraLoop();
   updateBackground();

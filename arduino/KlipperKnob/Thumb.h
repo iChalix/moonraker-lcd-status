@@ -8,9 +8,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include "Rotate.h"
 
 static constexpr int THUMB_W = 128, THUMB_H = 72;      // Platz neben der Prozentzahl
 static constexpr int FILE_THUMB_W = 184, FILE_THUMB_H = 104;   // und in der Dateiauswahl
+static constexpr int BIG_THUMB_D = 432;                // Diagonale der großen Ansicht im runden Display
 static constexpr int THUMB_MIN = 64;                   // kleinere Bilder sind nur Symbole
 static constexpr int THUMB_MAX = 640;                  // größere kosten zu viel Speicher
 static constexpr size_t THUMB_FILE_MAX = 512 * 1024;
@@ -219,6 +221,47 @@ inline void thumbFit(int w, int h, int boxW, int boxH, int &tw, int &th) {
   th = std::max(1, (int)lroundf(h * k));
 }
 
+// Größe der großen Ansicht: Die Ecken liegen auf dem Kreis, höchstens doppelt vergrößert
+inline void thumbFitBig(int w, int h, int &tw, int &th) {
+  const float k = std::min(BIG_THUMB_D / sqrtf((float)(w * w + h * h)), 2.0f);
+  tw = std::max(1, (int)(w * k));
+  th = std::max(1, (int)(h * k));
+}
+
+// Deckkraft an den abgerundeten Ecken, 0..1
+inline float thumbEdge(int x, int y, int tw, int th, float radius) {
+  const float dx = std::max({radius - x - 0.5f, x + 0.5f - (tw - radius), 0.0f});
+  const float dy = std::max({radius - y - 0.5f, y + 0.5f - (th - radius), 0.0f});
+  return std::clamp(radius + 0.5f - sqrtf(dx * dx + dy * dy), 0.0f, 1.0f);
+}
+
+// Vergrößert weich (bilinear) nach B, G, R, A und rundet die Ecken ab
+inline void thumbEnlarge(const uint8_t *raw, const PngInfo &i, uint8_t *out, int tw, int th, float radius = 16) {
+  const int stride = i.w * i.channels + 1;
+  for (int y = 0; y < th; y++) {
+    const float v = std::clamp((y + 0.5f) * i.h / th - 0.5f, 0.0f, (float)(i.h - 1));
+    const int y0 = (int)v, y1 = std::min(y0 + 1, i.h - 1);
+    for (int x = 0; x < tw; x++, out += 4) {
+      const float u = std::clamp((x + 0.5f) * i.w / tw - 0.5f, 0.0f, (float)(i.w - 1));
+      const int x0 = (int)u, x1 = std::min(x0 + 1, i.w - 1);
+      const float fx = u - x0, fy = v - y0;
+      const struct { int x, y; float f; } from[4] = {
+        {x0, y0, (1 - fx) * (1 - fy)}, {x1, y0, fx * (1 - fy)}, {x0, y1, (1 - fx) * fy}, {x1, y1, fx * fy}};
+      float r = 0, g = 0, b = 0, a = 0;
+      for (const auto &c : from) {
+        const uint8_t *p = raw + (size_t)c.y * stride + 1 + c.x * i.channels;
+        const float pa = c.f * (i.channels == 4 ? p[3] : 255);
+        r += p[0] * pa; g += p[1] * pa; b += p[2] * pa; a += pa;
+      }
+      const auto byte = [](float value) { return (uint8_t)std::clamp(value + 0.5f, 0.0f, 255.0f); };
+      out[0] = a > 0 ? byte(b / a) : 0;
+      out[1] = a > 0 ? byte(g / a) : 0;
+      out[2] = a > 0 ? byte(r / a) : 0;
+      out[3] = byte(a * thumbEdge(x, y, tw, th, radius));
+    }
+  }
+}
+
 // Verkleinert mit Flächenmittel nach B, G, R, A (LVGL ARGB8888) und rundet die Ecken ab
 inline void thumbScale(const uint8_t *raw, const PngInfo &i, uint8_t *out, int tw, int th, float radius = 10) {
   const int stride = i.w * i.channels + 1;
@@ -234,13 +277,47 @@ inline void thumbScale(const uint8_t *raw, const PngInfo &i, uint8_t *out, int t
           r += p[0] * pa; g += p[1] * pa; b += p[2] * pa; a += pa;
         }
       }
-      const float dx = std::max({radius - x - 0.5f, x + 0.5f - (tw - radius), 0.0f});
-      const float dy = std::max({radius - y - 0.5f, y + 0.5f - (th - radius), 0.0f});
-      const float edge = std::clamp(radius + 0.5f - sqrtf(dx * dx + dy * dy), 0.0f, 1.0f);
+      const float edge = thumbEdge(x, y, tw, th, radius);
       out[0] = a ? b / a : 0;
       out[1] = a ? g / a : 0;
       out[2] = a ? r / a : 0;
       out[3] = (uint8_t)lroundf(edge * a / ((y1 - y0) * (x1 - x0)));
+    }
+  }
+}
+
+// Für den Zoom: B, G, R, A auf einfarbigen Grund (0xRRGGBB) legen, Ergebnis RGB565
+inline void thumbFlatten(const uint8_t *px, int count, uint32_t bg, uint16_t *out) {
+  const int br = bg >> 16 & 255, bgr = bg >> 8 & 255, bb = bg & 255;
+  for (; count--; px += 4) {
+    const int a = px[3], n = 255 - a;
+    const int b = (px[0] * a + bb * n) / 255, g = (px[1] * a + bgr * n) / 255, r = (px[2] * a + br * n) / 255;
+    *out++ = (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
+  }
+}
+
+// Ein Zoomschritt: skaliert src weich auf w x h, nur mit ganzen Zahlen
+inline void thumbFrame(const uint16_t *src, int sw, int sh, uint16_t *out, int w, int h) {
+  if (w == sw && h == sh) {
+    memcpy(out, src, (size_t)w * h * 2);
+    return;
+  }
+  const int32_t du = (sw << 16) / w, dv = (sh << 16) / h;
+  const int32_t maxU = ((sw - 1) << 16) - 1, maxV = ((sh - 1) << 16) - 1;
+  int32_t v = dv / 2 - 32768;
+  for (int y = 0; y < h; y++, v += dv) {
+    const int32_t cv = std::clamp<int32_t>(v, 0, std::max<int32_t>(maxV, 0));
+    const uint16_t *row = src + (cv >> 16) * sw;
+    const int below = sh > 1 ? sw : 0, right = sw > 1 ? 1 : 0;
+    const uint32_t wv = (cv >> 11) & 31;
+    int32_t u = du / 2 - 32768;
+    for (int x = 0; x < w; x++, u += du) {
+      const int32_t cu = std::clamp<int32_t>(u, 0, std::max<int32_t>(maxU, 0));
+      const uint16_t *p = row + (cu >> 16);
+      const uint32_t wu = (cu >> 11) & 31;
+      const uint32_t m = rotMix(rotMix(rotSpread(p[0]), rotSpread(p[right]), wu),
+                                rotMix(rotSpread(p[below]), rotSpread(p[below + right]), wu), wv);
+      *out++ = (uint16_t)(m | (m >> 16));
     }
   }
 }

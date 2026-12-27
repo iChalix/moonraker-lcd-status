@@ -89,3 +89,28 @@ static inline void rotateArea(const uint16_t *src, uint16_t *dst, const Rotation
     }
   }
 }
+
+// LVGL liefert große Flächen in Streifen. Würde jeder Streifen einzeln gedreht, liefe
+// der Bildaufbau sichtbar durch, mit Resten des alten Bilds an den Kanten. Darum werden
+// sie gesammelt und zusammen gedreht. Getrennte Flächen bleiben getrennt.
+struct RotateBatch {
+  int x1 = 0, y1 = 0, x2 = -1, y2 = -1;   // gesammelte Fläche, leer bei x2 < x1
+  int rowMin = ROT_SIZE, rowMax = -1;     // schon beschriebene Zeilen
+
+  // src muss den Streifen schon enthalten
+  void add(const uint16_t *src, uint16_t *dst, const Rotation &r, int ax1, int ay1, int ax2, int ay2) {
+    if (ax1 == x1 && ax2 == x2 && ay1 == y2 + 1) {
+      y2 = ay2;
+      return;
+    }
+    draw(src, dst, r);
+    x1 = ax1;
+    y1 = ay1;
+    x2 = ax2;
+    y2 = ay2;
+  }
+  void draw(const uint16_t *src, uint16_t *dst, const Rotation &r) {
+    if (x2 >= x1) rotateArea(src, dst, r, x1, y1, x2, y2, rowMin, rowMax);
+    x2 = x1 - 1;
+  }
+};

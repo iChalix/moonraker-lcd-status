@@ -12,6 +12,7 @@
 #include <lvgl.h>
 #include <esp_heap_caps.h>
 #include "Rotate.h"
+#include "Zoom.h"
 
 static constexpr uint16_t SCREEN_WIDTH = 480;
 static constexpr uint16_t SCREEN_HEIGHT = 480;
@@ -67,18 +68,39 @@ inline void boardRotate(int degrees) {
 }
 
 inline void boardDrawAngled(const lv_area_t *a, const uint16_t *p, bool last) {
-  static int rowMin = SCREEN_HEIGHT, rowMax = -1;
+  static RotateBatch batch;
   const int w = a->x2 - a->x1 + 1;
   for (int y = a->y1; y <= a->y2; y++, p += w) {
     memcpy(boardShadow + y * SCREEN_WIDTH + a->x1, p, w * 2);
   }
   uint16_t *fb = boardGfx->getFramebuffer();
-  rotateArea(boardShadow, fb, boardRotation, a->x1, a->y1, a->x2, a->y2, rowMin, rowMax);
-  if (last && rowMax >= rowMin) {
-    Cache_WriteBack_Addr((uint32_t)(fb + rowMin * SCREEN_WIDTH),
-                         (rowMax - rowMin + 1) * SCREEN_WIDTH * 2);
-    rowMin = SCREEN_HEIGHT;
-    rowMax = -1;
+  batch.add(boardShadow, fb, boardRotation, a->x1, a->y1, a->x2, a->y2);
+  if (!last) return;
+  batch.draw(boardShadow, fb, boardRotation);
+  if (batch.rowMax >= batch.rowMin) {
+    Cache_WriteBack_Addr((uint32_t)(fb + batch.rowMin * SCREEN_WIDTH),
+                         (batch.rowMax - batch.rowMin + 1) * SCREEN_WIDTH * 2);
+  }
+  batch = RotateBatch();
+}
+
+inline int boardZoomRun(const ZoomImage &image, const ZoomPlace &from, const ZoomPlace &to, uint32_t ms) {
+  static ZoomSpans spans;
+  uint16_t *fb = boardGfx->getFramebuffer();
+  spans.all();   // das erste Bild räumt den ganzen Schirm
+  const uint32_t start = millis();
+  int frames = 0;
+  for (float t = 0; ; ) {
+    const float e = 1 - (1 - t) * (1 - t);   // zum Ende hin langsamer
+    int rowMin, rowMax;
+    zoomDraw(fb, image, boardRotation, zoomBetween(from, to, e), spans, rowMin, rowMax);
+    if (rowMax >= rowMin) {
+      Cache_WriteBack_Addr((uint32_t)(fb + rowMin * SCREEN_WIDTH), (rowMax - rowMin + 1) * SCREEN_WIDTH * 2);
+    }
+    frames++;
+    if (t >= 1) return frames;
+    delay(1);
+    t = min((millis() - start) / (float)ms, 1.0f);
   }
 }
 

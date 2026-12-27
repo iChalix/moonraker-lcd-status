@@ -65,6 +65,7 @@ uint32_t thumbCount = 0;
 char filePxFor[96] = "";    // Dateiauswahl: zu dieser Datei gehört filePx, geschützt durch mutex
 uint8_t *filePx = nullptr;  // nullptr = sie hat kein Bild
 int fileW = 0, fileH = 0;
+bool fileBig = false;
 
 // Nur die Felder, die das Display braucht. Das hält die Antwort klein.
 const char *STATUS_QUERY =
@@ -422,7 +423,7 @@ String chooseThumb(const String &file, JsonArrayConst thumbs, int boxW, int boxH
 }
 
 // Lädt ein Vorschaubild und verkleinert es. Der Aufrufer gibt es mit heap_caps_free
-// frei. nullptr = kein Bild, bei retry lohnt ein neuer Versuch.
+// frei. nullptr = kein Bild, bei retry lohnt ein neuer Versuch. boxW 0 = große Ansicht.
 uint8_t *fetchThumb(const String &path, int boxW, int boxH, int &w, int &h, bool &retry) {
   String url = "/server/files/gcodes/";
   addEncoded(url, path.c_str());
@@ -456,9 +457,11 @@ uint8_t *fetchThumb(const String &path, int boxW, int boxH, int &w, int &h, bool
   const bool complete = png && got == (size_t)size;
   if (complete && pngInfo(png, got, info)) raw = (uint8_t *)heap_caps_malloc(info.rawSize(), MALLOC_CAP_SPIRAM);
   if (raw && pngDecode(png, got, info, raw)) {
-    thumbFit(info.w, info.h, boxW, boxH, w, h);
+    if (boxW) thumbFit(info.w, info.h, boxW, boxH, w, h);
+    else thumbFitBig(info.w, info.h, w, h);
     px = (uint8_t *)heap_caps_malloc(w * h * 4, MALLOC_CAP_SPIRAM);
-    if (px) thumbScale(raw, info, px, w, h);
+    if (px && w > info.w) thumbEnlarge(raw, info, px, w, h);
+    else if (px) thumbScale(raw, info, px, w, h, boxW ? 10 : 16);
   }
   heap_caps_free(raw);
   heap_caps_free(png);
@@ -482,8 +485,8 @@ void loadThumb() {
   shared.thumbSeq = ++thumbCount;
 }
 
-// Vorschaubild für die Dateiauswahl
-void loadFileThumb(const char *file) {
+// Vorschaubild für die Dateiauswahl oder die große Ansicht
+void loadFileThumb(const char *file, bool big) {
   String url = "/server/files/metadata?filename=", path;
   addEncoded(url, file);
   {
@@ -495,20 +498,23 @@ void loadFileThumb(const char *file) {
       for (const char *k : {"width", "height", "relative_path"}) filter["result"]["thumbnails"][0][k] = true;
       JsonDocument doc;
       if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) {
-        path = chooseThumb(file, doc["result"]["thumbnails"], FILE_THUMB_W, FILE_THUMB_H);
+        path = chooseThumb(file, doc["result"]["thumbnails"], big ? BIG_THUMB_D : FILE_THUMB_W, big ? BIG_THUMB_D : FILE_THUMB_H);
       }
     }
     http.end();
   }
   int w = 0, h = 0;
   bool retry = false;
-  uint8_t *px = path.length() ? fetchThumb(path, FILE_THUMB_W, FILE_THUMB_H, w, h, retry) : nullptr;
-  if (!px && retry) px = fetchThumb(path, FILE_THUMB_W, FILE_THUMB_H, w, h, retry);
+  uint8_t *px = nullptr;
+  for (int i = 0; path.length() && !px && (i == 0 || (retry && i < 2)); i++) {
+    px = fetchThumb(path, big ? 0 : FILE_THUMB_W, FILE_THUMB_H, w, h, retry);
+  }
   Lock l;
   heap_caps_free(filePx);
   filePx = px;
   fileW = w;
   fileH = h;
+  fileBig = big;
   strlcpy(filePxFor, file, sizeof(filePxFor));
 }
 
@@ -1126,7 +1132,7 @@ void execute(const Command &c) {
       fetchFiles();
       break;
     case CmdType::LoadFileThumb:
-      loadFileThumb(c.arg);
+      loadFileThumb(c.arg, c.port != 0);
       break;
     case CmdType::LoadMesh:
       fetchMesh();
@@ -1313,21 +1319,23 @@ bool moonrakerThumb(uint8_t *px, int &w, int &h) {
   return true;
 }
 
-bool mrRequestFileThumb(const char *path) {
+bool mrRequestFileThumb(const char *path, bool big) {
   {
     Lock l;
     filePxFor[0] = '\0';   // auch bei derselben Datei neu laden, sie kann ersetzt worden sein
   }
-  return enqueue(CmdType::LoadFileThumb, path);
+  return enqueue(CmdType::LoadFileThumb, path, big ? 1 : 0);
 }
 
-FileThumb moonrakerFileThumb(const char *path, uint8_t *px, int &w, int &h) {
+FileThumb moonrakerFileThumb(const char *path, bool big, uint8_t *&px, int &w, int &h) {
   Lock l;
-  if (strcmp(filePxFor, path)) return FileThumb::Loading;
+  if (strcmp(filePxFor, path) || fileBig != big) return FileThumb::Loading;
   if (!filePx) return FileThumb::None;
   w = fileW;
   h = fileH;
-  memcpy(px, filePx, w * h * 4);
+  px = filePx;
+  filePx = nullptr;
+  filePxFor[0] = '\0';
   return FileThumb::Ready;
 }
 

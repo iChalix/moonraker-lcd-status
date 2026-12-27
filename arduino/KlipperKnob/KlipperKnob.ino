@@ -144,6 +144,12 @@ void boardSetBrightness(int percent) {
 }
 
 // Berührungen rechnet handlePress() mit derselben Drehung zurück.
+void boardZoom(const ZoomImage &image, const ZoomPlace &from, const ZoomPlace &to, uint32_t ms) {
+  const uint32_t t = millis();
+  const int n = boardZoomRun(image, from, to, ms);
+  if (ZOOM_DEBUG) Serial.printf("ZOOM %d Bilder in %lu ms\n", n, (unsigned long)(millis() - t));
+}
+
 void boardSetRotation(int degrees) {
   boardRotate(degrees);
 }
@@ -260,6 +266,27 @@ void loop() {
     lastStatus = millis();
     uiUpdate(moonrakerStatus());
   }
+
+#if ZOOM_DEBUG
+  // Messung mit einem Testbild, damit niemand tippen muss
+  static uint32_t zoomBench = 0;
+  if (millis() - zoomBench > 4000) {
+    zoomBench = millis();
+    const int W = 128, H = 72;
+    uint16_t *px = (uint16_t *)heap_caps_malloc(W * H * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (px) {
+      for (int i = 0; i < W * H; i++) px[i] = (uint16_t)(i * 2654435761u >> 16);
+      Serial.printf("ZOOM intern frei %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+      boardZoom({px, W, H, 0}, {-64, -96, 128}, {0, 0, 376}, 320);
+      boardZoom({px, W, H, 0}, {0, 0, 376}, {-64, -96, 128}, 320);
+      heap_caps_free(px);
+    }
+    const uint32_t t = millis();
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(nullptr);
+    Serial.printf("ZOOM ganzer Bildschirm %lu ms\n", (unsigned long)(millis() - t));
+  }
+#endif
 
   uiLoop();
   ledLoop();
