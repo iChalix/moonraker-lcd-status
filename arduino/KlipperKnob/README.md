@@ -85,7 +85,7 @@ die Wahl für jeden Drucker einzeln (nach IP-Adresse) und für die Druckerauswah
 (dort unter **System**), und zwar je Thema. Ohne eigene Wahl gilt der Hintergrund
 des Themas, bei Standard `DEFAULT_BACKGROUND` aus `config.h`. Die WLAN-Einrichtung bleibt
 schwarz. Das Display berechnet die Bilder selbst (je 1 bis 3 s) und hält höchstens
-sieben bereit, damit der Kamera genug Speicher bleibt. Bei schnellem Drehen kommt
+sechs bereit, damit der Kamera genug Speicher bleibt. Bei schnellem Drehen kommt
 der Hintergrund darum manchmal etwas später.
 
 **Bild drehen:** Sitzt das Display verdreht im Gehäuse, lässt sich das Bild unter

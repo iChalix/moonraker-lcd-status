@@ -139,6 +139,16 @@ bool chooserDimmed = false;
 bool chooserWifiShown = false;
 bool bootChooserDone = false;
 
+// Gewählter Drucker, während die Auswahl noch zu sehen ist: Erst wenn seine Daten
+// da sind, erscheint die Statusanzeige, dann gleich vollständig.
+bool opening = false;
+char openHost[48] = "";
+uint16_t openPort = 0;
+uint32_t openAt = 0;
+constexpr uint32_t OPEN_MAX_MS = 3000;
+lv_obj_t *bootCover = nullptr;   // bleibt nach dem Start schwarz, bis der Hintergrund fertig ist
+constexpr uint32_t BOOT_COVER_MS = 4000;
+
 // Verbindung zum gewählten Drucker (wie eine Sitzung im LCD-Projekt)
 bool sessionActive = false;
 char sessionName[32] = "";
@@ -332,7 +342,7 @@ void loadScreen(lv_obj_t *scr, View v) {
 // Die Motive berechnet ein eigener Task (je 1 bis 3 s), sie liegen im PSRAM.
 // Alle zugleich ließen der Kamera zu wenig Platz (bis 3,9 MB). Bereit liegen
 // darum nur die eingestellten und die, die beim Drehen als Nächste kommen.
-constexpr int BG_KEEP = 7;
+constexpr int BG_KEEP = 6;
 lv_image_dsc_t bgImage[BG_COUNT] = {};
 volatile bool bgReady[BG_COUNT] = {};
 volatile int bgWanted = BG_BLACK;
@@ -441,14 +451,18 @@ void backgroundKey(int t, char *key, size_t len) {
   else snprintf(key, len, "b%d%s", t, lookId);
 }
 
+int savedBackground(int t) {
+  char key[16];
+  backgroundKey(t, key, sizeof(key));
+  return constrain(prefs.getInt(key, t == 0 ? DEFAULT_BACKGROUND : THEMES[t].background), 0, BG_COUNT - 1);
+}
+
 void applyTheme(int t) {
   if (theme != &THEMES[t]) {
     theme = &THEMES[t];
     rebuildUi();
   }
-  char key[16];
-  backgroundKey(t, key, sizeof(key));
-  background = constrain(prefs.getInt(key, t == 0 ? DEFAULT_BACKGROUND : THEMES[t].background), 0, BG_COUNT - 1);
+  background = savedBackground(t);
   applyBackground(background);
   boardSetLeds(theme->accent, ledLevel);
 }
@@ -464,12 +478,28 @@ void loadLook() {
 }
 
 // Statt der Adresse steht im Schlüssel ihre Prüfsumme, sie wäre zu lang.
-void loadPrinterLook(const char *host, uint16_t port) {
+void printerLookId(const char *host, uint16_t port) {
   uint32_t h = 2166136261u;
   for (const char *p = host; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
   h = (h ^ port) * 16777619u;
   snprintf(lookId, sizeof(lookId), "%08lx", (unsigned long)h);
+}
+
+void loadPrinterLook(const char *host, uint16_t port) {
+  printerLookId(host, port);
   loadLook();
+}
+
+// In der Auswahl schon den Hintergrund des markierten Druckers berechnen lassen,
+// damit er beim Öffnen gleich mit der Schrift erscheint
+void preparePrinterLook(const char *host, uint16_t port) {
+  char keep[sizeof(lookId)], key[16];
+  strlcpy(keep, lookId, sizeof(keep));
+  printerLookId(host, port);
+  snprintf(key, sizeof(key), "th%s", lookId);
+  const int t = constrain(prefs.getInt(key, DEFAULT_THEME), 0, THEME_COUNT - 1);
+  bgHome[1] = savedBackground(t);
+  strlcpy(lookId, keep, sizeof(lookId));
 }
 
 void loadStartLook() {
@@ -2205,9 +2235,14 @@ void renderChooser(bool force) {
   }
 
   const FoundPrinter &p = disc.items[sel];
+  static char prepared[sizeof(p.host)] = "";
+  if (force || strcmp(prepared, p.host)) {
+    strlcpy(prepared, p.host, sizeof(prepared));
+    preparePrinterLook(p.host, p.port);
+  }
   setText(kName, p.name);
-  setText(kState, foundStateText(p, buf, sizeof(buf)));
-  setTextColor(kState, foundStateColor(p.state));
+  setText(kState, opening ? "Verbinde ..." : foundStateText(p, buf, sizeof(buf)));
+  setTextColor(kState, opening ? COL_ACCENT : foundStateColor(p.state));
   if (p.hotend >= 0 && p.bed >= 0) snprintf(buf, sizeof(buf), "Hotend %d  Bett %d C", p.hotend, p.bed);
   else buf[0] = '\0';
   setText(kTemps, buf);
@@ -2219,6 +2254,7 @@ void renderChooser(bool force) {
 
 void showChooser(bool rescan) {
   sessionActive = false;
+  opening = false;
   loadStartLook();
   lostSince = 0;
   if (!mrChooser(rescan)) queueFullToast();
@@ -2233,6 +2269,7 @@ void showChooser(bool rescan) {
 }
 
 void chooserRotate(int detents) {
+  if (opening) return;
   int n = chooserCount();
   chooserSel = wrapSel(chooserSel + detents, n);
   if (chooserSel == n - 1) strlcpy(chooserKey, "#system", sizeof(chooserKey));
@@ -2241,6 +2278,7 @@ void chooserRotate(int detents) {
 }
 
 void chooserPress() {
+  if (opening) return;
   if (chooserSel >= disc.count) {
     showDeviceMenu();
     return;
@@ -2254,10 +2292,28 @@ void chooserPress() {
     queueFullToast();
     return;
   }
-  sessionActive = true;
   strlcpy(sessionName, p.name, sizeof(sessionName));
-  loadPrinterLook(p.host, p.port);
-  lostSince = millis();  // gilt als "noch nicht verbunden", bis Moonraker antwortet
+  strlcpy(openHost, p.host, sizeof(openHost));
+  openPort = p.port;
+  openAt = millis();
+  opening = true;
+  renderChooser(true);
+}
+
+// Wartet auf die Daten des gewählten Druckers und wechselt dann zur Statusanzeige
+void openingStep() {
+  if (!opening) return;
+  if (view != View::Chooser) {   // z. B. WLAN-Einrichtung
+    opening = false;
+    return;
+  }
+  const bool loaded = st.apiOk && st.complete && !strcmp(st.host, openHost) && st.port == openPort;
+  if (!loaded && millis() - openAt < OPEN_MAX_MS) return;
+  opening = false;
+  sessionActive = true;
+  loadPrinterLook(openHost, openPort);
+  lostSince = openAt;  // gilt als "noch nicht verbunden", bis Moonraker antwortet
+  lastInputAt = millis();
   showStatus();
 }
 
@@ -2788,6 +2844,11 @@ void uiBegin() {
   view = View::Status;
 
   loadStartLook();
+  bootCover = lv_obj_create(lv_layer_sys());
+  lv_obj_remove_style_all(bootCover);
+  lv_obj_set_size(bootCover, 480, 480);
+  lv_obj_set_style_bg_color(bootCover, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(bootCover, LV_OPA_COVER, 0);
   xTaskCreatePinnedToCore(backgroundTask, "background", 4096, nullptr, 0, nullptr, 0);
   lastInputAt = millis();
 }
@@ -3032,7 +3093,8 @@ void uiLongPress() {
       showMenu(true);
       break;
     case View::Chooser:
-      if (mrChooser(true)) toast("Suche neu ...", COL_ACCENT, 1500);  // wie im LCD-Projekt
+      if (opening) showChooser(false);   // Verbinden abbrechen
+      else if (mrChooser(true)) toast("Suche neu ...", COL_ACCENT, 1500);  // wie im LCD-Projekt
       else queueFullToast();
       break;
     case View::Setup:
@@ -3091,6 +3153,8 @@ void uiUpdate(const PrinterStatus &status) {
       return;
     }
   }
+
+  openingStep();
 
   // Verbindung zum gewählten Drucker weg: 15 s warten, dann zur Auswahl
   if (sessionActive) {
@@ -3178,6 +3242,10 @@ void uiLoop() {
   fileThumbLoop();
   cameraLoop();
   updateBackground();
+  if (bootCover && (bgShown == bgWanted || now > BOOT_COVER_MS)) {
+    lv_obj_delete(bootCover);
+    bootCover = nullptr;
+  }
 
   if (toastUntil && (int32_t)(now - toastUntil) > 0) {
     setHidden(toastLbl, true);

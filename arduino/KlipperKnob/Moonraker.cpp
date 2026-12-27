@@ -1086,6 +1086,7 @@ void publishHost() {
   thumbTries = 0;
   shared.thumbSeq = 0;
   filePxFor[0] = '\0';
+  shared.complete = false;
   shared.hostSet = curHost[0] != '\0';
   strlcpy(shared.host, curHost, sizeof(shared.host));
   shared.port = curPort;
@@ -1256,11 +1257,19 @@ void netTask(void *) {
         ready = shared.apiOk && shared.klippy == KlippyState::Ready;
       }
       if (!ready) capsWanted = true;        // nach einem Neustart von Klipper neu lesen
-      else if (capsWanted) loadCaps();
-      else if (fileMetaWanted) loadFileMeta();
-      else if (thumbTries > 0) loadThumb();
+      else {
+        // Alles in einem Durchgang, damit die Anzeige nicht stückweise entsteht
+        if (capsWanted) loadCaps();
+        if (fileMetaWanted) loadFileMeta();
+        if (thumbTries > 0) loadThumb();
+      }
       if (online && (!piAt || millis() - piAt > PI_STATS_MS)) loadPiStats();
       if (online && (!cameraAt || millis() - cameraAt > 30000)) loadCamera();
+      if (online && !shared.complete) {   // nur dieser Task setzt complete auf true
+        if (ready) pollStatus();          // Werkzeuge und Schichten gibt es erst mit den Daten von eben
+        Lock l;
+        shared.complete = shared.apiOk;
+      }
       lastPoll = millis();
       pollSoon = false;
       continue;
@@ -1373,6 +1382,10 @@ bool mrPost(const char *path, const char *what) {
 bool mrWifiSetup() { return enqueue(CmdType::WifiSetup); }
 
 bool mrSelectPrinter(const char *host, uint16_t port) {
+  {
+    Lock l;
+    shared.complete = false;   // auch beim selben Drucker auf frische Daten warten
+  }
   return enqueue(CmdType::SelectPrinter, host, port);
 }
 

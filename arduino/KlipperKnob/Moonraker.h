@@ -25,6 +25,7 @@ struct PrinterStatus {
   char ssid[33] = "";               // gespeichertes Heim-WLAN
   bool wifiOk = false;
   bool apiOk = false;               // Moonraker erreichbar
+  bool complete = false;            // nach der Auswahl ist alles einmal geladen, auch das Vorschaubild
   KlippyState klippy = KlippyState::Offline;
   PrintState print = PrintState::Unknown;
   bool busy = false;                // Homing, Bewegung oder Makro, auch ohne Druckauftrag

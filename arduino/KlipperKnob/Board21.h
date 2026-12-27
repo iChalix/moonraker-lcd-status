@@ -51,6 +51,7 @@ static Arduino_RGB_Display *boardGfx = new Arduino_RGB_Display(
 static uint8_t *boardBuf = nullptr;
 static lv_display_t *boardDisplay = nullptr;
 static uint16_t *boardShadow = nullptr;   // gerades Bild, nur bei schräger Drehung
+static uint16_t *boardBack = nullptr;     // gedrehtes Bild, bevor es auf den Schirm kommt
 static bool boardAngled = false;
 static Rotation boardRotation;
 
@@ -63,6 +64,9 @@ inline void boardRotate(int degrees) {
     boardShadow = (uint16_t *)heap_caps_calloc(SCREEN_WIDTH * SCREEN_HEIGHT, 2, MALLOC_CAP_SPIRAM);
   }
   if (!boardShadow) boardAngled = false;
+  if (boardAngled && !boardBack) {
+    boardBack = (uint16_t *)heap_caps_calloc(SCREEN_WIDTH * SCREEN_HEIGHT, 2, MALLOC_CAP_SPIRAM);
+  }
   boardRotation.set(degrees);
   boardGfx->setRotation(boardAngled ? 0 : degrees / 90);
 }
@@ -73,13 +77,17 @@ inline void boardDrawAngled(const lv_area_t *a, const uint16_t *p, bool last) {
   for (int y = a->y1; y <= a->y2; y++, p += w) {
     memcpy(boardShadow + y * SCREEN_WIDTH + a->x1, p, w * 2);
   }
+  // Das Drehen dauert länger als ein Bild des Displays und wäre als Aufbau zu sehen.
+  // Darum entsteht das Bild in boardBack, das Umkopieren geht schnell.
   uint16_t *fb = boardGfx->getFramebuffer();
-  batch.add(boardShadow, fb, boardRotation, a->x1, a->y1, a->x2, a->y2);
+  uint16_t *out = boardBack ? boardBack : fb;
+  batch.add(boardShadow, out, boardRotation, a->x1, a->y1, a->x2, a->y2);
   if (!last) return;
-  batch.draw(boardShadow, fb, boardRotation);
+  batch.draw(boardShadow, out, boardRotation);
   if (batch.rowMax >= batch.rowMin) {
-    Cache_WriteBack_Addr((uint32_t)(fb + batch.rowMin * SCREEN_WIDTH),
-                         (batch.rowMax - batch.rowMin + 1) * SCREEN_WIDTH * 2);
+    const size_t from = batch.rowMin * SCREEN_WIDTH, bytes = (batch.rowMax - batch.rowMin + 1) * SCREEN_WIDTH * 2;
+    if (out != fb) memcpy(fb + from, out + from, bytes);
+    Cache_WriteBack_Addr((uint32_t)(fb + from), bytes);
   }
   batch = RotateBatch();
 }
