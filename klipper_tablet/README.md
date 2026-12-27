@@ -55,6 +55,22 @@ Standkante des Bügels.
 Steckern gibt es nur 3,3 V, deshalb die LEDs aus der Akkuleitung versorgen. Kabel
 nicht an der Antenne vorbeiführen (von vorn gesehen rechts, mittlere Höhe).
 
+**Statusanzeige (geplant, noch keine Firmware):** 16 LEDs hinter 8 Segmenten, je zwei
+LEDs pro Segment. Reihenfolge der Kette, von vorn gesehen: rechts oben, links oben,
+links unten, rechts unten. So läuft kein Kabel an der Antenne vorbei.
+
+| Zustand | Licht |
+|---|---|
+| Bereit | ruhig in der Farbe des Themes |
+| Heizt auf | Orange, langsam pulsierend |
+| Druckt | Segmente füllen sich mit dem Fortschritt, je 12,5 % |
+| Pause oder Filament fehlt | Gelb blinkend |
+| Fertig | Grün |
+| Fehler oder Not-Aus | Rot |
+
+Helligkeit einstellbar (Vorgabe etwa 20 %) und abschaltbar. Ist das Display zum
+Stromsparen dunkel, zeigen die LEDs den Zustand weiter an.
+
 **Akku:** Vor dem ersten Anstecken die Polung messen. Laut Platinendatei V3.0 ist
 am Anschluss `BAT` der untere Kontakt (zur Speicherkarte hin) Plus, der obere Minus.
 Geladen wird über USB-C mit etwa 0,5 A. Den Akkustand kann das Display nicht messen,
