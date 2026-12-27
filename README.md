@@ -20,8 +20,19 @@ Menü bedienen.
   der Arduino nicht neu geflasht werden.
 - Keine Arduino-Zusatzbibliotheken für die Text-LCDs.
 
-Für ein rundes Farbdisplay mit Drehknopf gibt es eine eigene Firmware ohne
-Dienst auf dem Pi: [KlipperKnob](#rundes-display-mit-drehknopf-klipperknob).
+## Übersicht
+
+| Gerät | Dienst auf dem Pi | Firmware | Gehäuse | Anleitung |
+|---|---|---|---|---|
+| Text-LCD am USB (Arduino Uno/Nano) | ja | [`arduino/MoonrakerLcdStatus`](arduino/MoonrakerLcdStatus) | [Nutprofil oder Tisch](#gehäuse), [i3 Mega](#gehäuse-für-den-anycubic-i3-mega) | [Hardware](#hardware), [Sketch](#sketch-aufspielen), [Installation](#installation-auf-dem-pi) |
+| Text-LCD über WLAN (ESP8266) | ja | [`arduino/MoonrakerLcdWifi`](arduino/MoonrakerLcdWifi) | [Nutprofil oder Tisch, Deckel für den D1](#mit-wemos-d1-mini-pro-statt-nano) | [Netzwerk-Display](#netzwerk-display-esp8266) |
+| BLE-USB-Brücke für den Nano (ESP32-S3) | ja | [`firmware/ble-usb-bridge`](firmware/ble-usb-bridge) | [`cad/ble_bruecke`](cad/ble_bruecke) | [eigene README](firmware/ble-usb-bridge/README.md) |
+| KlipperKnob, rundes Farbdisplay mit Drehknopf | nein | [`arduino/KlipperKnob`](arduino/KlipperKnob) | [`cad/knob_reaktor`](cad/knob_reaktor) | [eigene README](arduino/KlipperKnob/README.md) |
+| Klipper-Tablet, 7 Zoll (Entwurf) | nein | noch keine | [`klipper_tablet`](klipper_tablet) | [eigene README](klipper_tablet/README.md) |
+
+Der Dienst liegt in [`moonraker_lcd/`](moonraker_lcd), seine Beispielkonfiguration
+in [`config/`](config), die Beschreibung des Protokolls in [`docs/`](docs).
+Änderungen stehen im [Changelog](CHANGELOG.md).
 
 ## Hardware
 
