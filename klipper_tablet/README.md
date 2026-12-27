@@ -74,18 +74,21 @@ Neu erzeugen (Maße stehen oben im Skript, die Schrift kommt von macOS):
 ![Aufbau](bilder/powerbank_explosion.png)
 
 Statt des LiPo-Akkus haftet eine magnetische Powerbank (MagSafe-Ring) hinten im
-Schacht. Sie lässt sich ohne Werkzeug wechseln. Dicke am Schacht 36 mm, Neigung 29°.
+Schacht, durch die Wand hindurch an einem Stahlring im Gehäuse. Sie lässt sich ohne
+Werkzeug wechseln. Dicke am Schacht 36 mm, Neigung 29°.
 
 - Der Schacht passt für eine Powerbank mit 104 × 68,1 × 18 mm (gemessen, 0,5 mm Spiel
-  je Seite). Die Lage von Ring und Buchsen ist aus Fotos geschätzt: vor dem Druck
-  prüfen und in `gehaeuse_powerbank.py` bei `RING_END`, `PORT_A` und `PORT_C` eintragen.
-- Versorgung: kurzes Kabel von USB-A an den USB-C-Anschluss des Displays, beide
-  Stecker abgewinkelt. Am USB-A-Ende sind etwa 25 mm Platz, das Kabel läuft hinter
-  dem Bügel nach links.
+  je Seite), Ringmitte 30 mm vom Ende ohne Anschlüsse. Die Lage der Buchsen ist aus
+  Fotos geschätzt (`PORT_A` und `PORT_C` in `gehaeuse_powerbank.py`).
+- Versorgung: selbst gelötetes Kabel aus einem alten USB-A-Kabel (Stecker ragt
+  höchstens 25 mm heraus) und einem USB-C-Lötstecker mit zwei Litzen (Gehäuse
+  10,3 × 12 mm), dazwischen 12 bis 15 cm. Rot (5 V) an Rot, Schwarz (Masse) an
+  Schwarz, Datenleitungen und Schirm isolieren. Vor dem Anstecken Polung und
+  Kurzschluss messen. Das Kabel läuft hinter dem Bügel entlang.
 - Laden über USB-C der Powerbank bei ausgeklapptem Bügel, oder Powerbank abnehmen.
 - Der Anschluss `BAT` bleibt frei. **Niemals die 5 V der Powerbank an `BAT` legen.**
-- Die LEDs bekommen ihre 5 V über einen Abzweig im USB-Kabel, die Öffnung neben der
-  Powerbank führt ins Gehäuse.
+- Die LEDs hängen an derselben Lötstelle neben der Powerbank, die Öffnung dort führt
+  ins Gehäuse.
 - BOOT und RESET sind bei ausgeklapptem Bügel erreichbar.
 
 Front wie oben (`gehaeuse/front*`). Rückwand, Schacht und Bügel liegen in `powerbank/`:
@@ -93,7 +96,16 @@ Rückwand und Bügel mit der Außenseite aufs Bett, der Schacht mit der Seite zu
 Rückwand. Ohne Stützen.
 
 Schrauben wie oben, die 4× M3×6 halten hier den Schacht. Statt des LiPo-Akkus
-kommt ein selbstklebender Metallring für MagSafe dazu (außen bis 57 mm).
+kommt ein selbstklebender Stahlring für MagSafe dazu (außen 55 mm, innen 45 mm,
+0,5 mm dick). Den Bügel halten hier zwei Neodym-Magnete 12 × 4 mm statt der vier
+kleinen: einer im Zapfen am Bügel, einer innen in der Rückwand. Beide werden
+eingedruckt: Rückwand nach 5,0 mm und Bügel nach 17,4 mm anhalten, Magnet einlegen
+(im Bügel mit einem Tropfen Kleber), er darf nicht überstehen, dann weiterdrucken.
+Polung: Die zwei Seiten, die sich anziehen, müssen beim Bügel nach oben und bei der
+Rückwand nach unten zeigen. Der Stahlring wird von innen in die Mulde der Rückwand geklebt, dazwischen
+bleiben 0,6 mm Wand (`SKIN` im Skript).
+
+![Rückwand von innen mit Stahlring](bilder/powerbank_ring.png)
 
 ```bash
 /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd klipper_tablet/gehaeuse_powerbank.py

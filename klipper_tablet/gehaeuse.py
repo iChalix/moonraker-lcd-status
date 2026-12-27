@@ -64,7 +64,7 @@ VIEW = 1.5                             # Rand um das sichtbare Bild
 INSERT3, INSERT25 = 4.0, 3.5
 CASE_SCREWS = [(su * 96.0, sv * 47.2) for su in (-1, 1) for sv in (-1, 1)]
 SINK = 1.5
-USB_HOLE, USB_WALL = (13.0, 8.0), 1.6  # Tunnel fuer den ganzen Stecker
+USB_HOLE, USB_WALL = (13.6, 8.0), 1.6  # Tunnel fuer den ganzen Stecker
 SLIT = PCB[0] / 2 + 0.7
 CABLE = (-57.0, 16.0, 10.0, 8.0)       # Durchgang fuer den Akkustecker
 
@@ -243,7 +243,7 @@ def make_back():
     for su in (-1, 1):                 # Stuetzen halten den LED-Streifen
         for v in (-41, -11, 11, 41):
             add.append(prism(flip(rect(93.5, 98.5, v - 1.5, v + 1.5), su, 1), BACK_IN - 0.1, STRIP_W - 0.6))
-    add += [cyl(9.0, u, v, BACK_IN - 0.1, BACK_IN + 0.7) for u, v in MAGNETS]
+    add += [cyl(MAGNET[0] + 2.8, u, v, BACK_IN - 0.1, BACK + 0.8 + MAGNET[1]) for u, v in MAGNETS]
     s = fuse(s, *add)
     cut = list(hole) + [cyl(2.4, u, v, BACK - 1, 0) for u, v in KEYS]
     cut += [cone(4.0, 2.4, u, v, BACK - 0.01, BACK + 0.8) for u, v in KEYS]
@@ -251,7 +251,7 @@ def make_back():
         cut += [cyl(3.4, u, v, BACK - 1, 0), cyl(6.4, u, v, BACK - 1, BACK + SINK), cone(6.4, 3.4, u, v, BACK + SINK, BACK + SINK + 1.6)]
     for u, v in POSTS:
         cut += [cyl(3.4, u, v, BACK - 1, BACK_IN + 1), cone(3.4, 6.4, u, v, BACK_IN - 1.7, BACK_IN + 0.01)]
-    cut += [cyl(MAGNET[0], u, v, BACK + 0.8, BACK_IN + 1) for u, v in MAGNETS]
+    cut += [cyl(MAGNET[0], u, v, BACK + 0.8, BACK + 1.8 + MAGNET[1]) for u, v in MAGNETS]
     u, v, a, b = CABLE
     cut.append(box(u - a / 2, u + a / 2, v - b / 2, v + b / 2, BACK - 1, BACK_IN + 1))
     for i in range(-7, 8):             # Luft: unten im Ruecken, oben in der Wand
