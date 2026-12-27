@@ -5,6 +5,7 @@
 #include "Tools.h"
 #include "CameraView.h"
 #include "PiStats.h"
+#include "Thumb.h"
 
 // Zustand von Klipper selbst (webhooks.state)
 enum class KlippyState : uint8_t { Offline, Startup, Ready, Shutdown, Error };
@@ -59,6 +60,7 @@ struct PrinterStatus {
   char fanNames[MAX_FANS][24] = {};
   float fanSpeeds[MAX_FANS] = {};
   char filename[96] = "";
+  uint32_t thumbSeq = 0;            // Vorschaubild der Datei, 0 = keins; zählt bei jedem neuen hoch
   char message[96] = "";            // Klipper-Meldung bei Fehlern
   char note[96] = "";               // Anzeigetext per M117
   CameraConfig camera;              // erste Webcam aus Moonraker
@@ -110,6 +112,8 @@ void moonrakerBegin();
 PrinterStatus moonrakerStatus();
 void moonrakerFiles(FileList &out);
 void moonrakerMesh(BedMesh &out);
+// Vorschaubild als ARGB8888, px braucht THUMB_W * THUMB_H * 4 Bytes. false = keins
+bool moonrakerThumb(uint8_t *px, int &w, int &h);
 
 // Befehle landen in einer Warteschlange und werden im Hintergrund gesendet.
 // Rückgabe false = Warteschlange voll.

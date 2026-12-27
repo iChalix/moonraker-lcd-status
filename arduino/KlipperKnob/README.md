@@ -5,7 +5,7 @@ Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow C
 ## Was es kann
 
 **Statusanzeige**
-- Beim Druck: Fortschrittsring am Displayrand, Prozent, Dateiname, Schicht, Laufzeit, Restzeit, Uhrzeit und Datum des Druckendes
+- Beim Druck: Fortschrittsring am Displayrand, Vorschaubild des Modells, Prozent, Dateiname, Schicht, Laufzeit, Restzeit, Uhrzeit und Datum des Druckendes
 - Oben neben dem WLAN-Symbol: Temperatur und Auslastung des Raspberry Pi, ab 70 °C
   gelb, ab 80 °C rot (dann drosselt er sich)
 - Ohne Druck: Name des Druckers, Uhrzeit und Datum, referenzierte Achsen und
@@ -43,6 +43,12 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
 | System › | Raspberry Pi (Temperatur, Auslastung, Speicher, Spannung), Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit › (Display, LEDs), LED-Anzahl, Thema, Hintergrund, Bild drehen | immer |
+
+**Vorschaubild:** Während des Drucks und danach steht links neben der Prozentzahl
+das Bild, das der Slicer in die G-Code-Datei eingebettet hat. Fehlt es, steht die Zahl
+wie sonst in der Mitte. Nötig ist im Slicer ein Vorschaubild als PNG mit mindestens
+64 und höchstens 640 Pixeln Kantenlänge (PrusaSlicer: *Druckereinstellungen → G-Code-Vorschaubilder*,
+z. B. `220x124/PNG`). Es ist ein Standbild des fertigen Modells, keine mitlaufende Schichtansicht.
 
 **Werkzeuge:** Das Display erkennt Werkzeugwechsler an den Makros `T0`, `T1`, …
 und mehrere Extruder an `[extruder1]` usw., höchstens acht. Welches Werkzeug am

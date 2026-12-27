@@ -147,6 +147,10 @@ uint32_t lostSince = 0;
 // Widgets
 lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera, *scrPi;
 lv_obj_t *sRing, *sNet, *sPi, *sState, *sBig, *sFile, *sLayer, *sTime, *sHot, *sBed, *sHint, *sEnd, *sEndDate;
+lv_obj_t *sThumb;            // Vorschaubild der Druckdatei neben der Prozentzahl
+lv_image_dsc_t thumbImg = {};
+uint8_t *thumbPx = nullptr;
+uint32_t thumbSeq = 0;       // dieses Bild liegt in thumbPx
 lv_obj_t *sHotArc, *sBedArc, *sName, *sClock, *sDate, *sInfo;  // Leerlauf
 lv_obj_t *sCapHot, *sTool[MAX_TOOLS];
 int sToolCount = -1;                 // zuletzt angeordnete Werkzeuge
@@ -533,6 +537,8 @@ void buildStatus() {
   sPi = makeLabel(scrStatus, &lv_font_montserrat_16, 14, -186, 124, COL_DIM);
   sState = makeLabel(scrStatus, &lv_font_montserrat_26, 0, -148, 340);
   sBig = makeLabel(scrStatus, &lv_font_montserrat_48, 0, -88, 300);
+  sThumb = lv_image_create(scrStatus);
+  setHidden(sThumb, true);
   sFile = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -32, 330, COL_DIM);
   lv_label_set_long_mode(sFile, LV_LABEL_LONG_SCROLL_CIRCULAR);
   sLayer = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -20, 330);
@@ -665,6 +671,39 @@ void piText(char *buf, size_t len) {
   if (st.pi.load >= 0) snprintf(buf + used, len - used, "  %.0f %%", st.pi.load);
 }
 
+// Das Vorschaubild steht links neben der Prozentzahl, beide zusammen mittig.
+// Ohne Bild bleibt die Zahl in der Mitte.
+void renderThumb(bool job, int y) {
+  if (job && st.thumbSeq && st.thumbSeq != thumbSeq) {
+    if (!thumbPx) thumbPx = (uint8_t *)heap_caps_malloc(THUMB_W * THUMB_H * 4, MALLOC_CAP_SPIRAM);
+    int w, h;
+    if (thumbPx && moonrakerThumb(thumbPx, w, h)) {
+      thumbSeq = st.thumbSeq;
+      thumbImg.header.magic = LV_IMAGE_HEADER_MAGIC;
+      thumbImg.header.cf = LV_COLOR_FORMAT_ARGB8888;
+      thumbImg.header.w = w;
+      thumbImg.header.h = h;
+      thumbImg.header.stride = w * 4;
+      thumbImg.data_size = w * h * 4;
+      thumbImg.data = thumbPx;
+      lv_image_set_src(sThumb, &thumbImg);
+      lv_obj_invalidate(sThumb);
+    }
+  }
+  const bool show = job && st.thumbSeq && st.thumbSeq == thumbSeq;
+  int x = 0;
+  if (show) {
+    if (!lv_image_get_src(sThumb)) lv_image_set_src(sThumb, &thumbImg);   // nach einem Themenwechsel
+    constexpr int NUMBER_W = 118, GAP = 12;
+    const int w = thumbImg.header.w, left = -(w + GAP + NUMBER_W) / 2;
+    lv_obj_align(sThumb, LV_ALIGN_CENTER, left + w / 2, y);
+    x = left + w + GAP + NUMBER_W / 2;
+  }
+  setHidden(sThumb, !show);
+  if (lv_obj_get_style_x(sBig, LV_PART_MAIN) != x) lv_obj_set_x(sBig, x);
+  if (lv_obj_get_style_y(sBig, LV_PART_MAIN) != y) lv_obj_set_y(sBig, y);
+}
+
 void renderStatus() {
   const char *state = "Bereit";
   uint32_t color = COL_OK;
@@ -758,10 +797,8 @@ void renderStatus() {
   }
   setHidden(sLayer, !layers);
   const int fileY = layers ? -48 : -32;
-  if (lv_obj_get_style_y(sFile, LV_PART_MAIN) != fileY) {
-    lv_obj_set_y(sFile, fileY);
-    lv_obj_set_y(sBig, layers ? -96 : -88);
-  }
+  if (lv_obj_get_style_y(sFile, LV_PART_MAIN) != fileY) lv_obj_set_y(sFile, fileY);
+  renderThumb(job, layers ? -96 : -88);
 
   if (ready) {
     if (idleView && st.hotendTarget <= 0) snprintf(buf, sizeof(buf), "%.0f", st.hotend);
