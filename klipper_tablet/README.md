@@ -23,9 +23,9 @@ steht das Tablet um 31° nach hinten geneigt.
 
 Die Displaymaße stammen aus dem 3D-Modell, der Platinendatei (V3.0) und der
 Maßzeichnung im [Projekt von Elecrow](https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480/tree/master).
-**Vor dem Druck am Gerät messen:** Abstand von der Glasoberfläche bis zur
-Vorderseite der Platine. Die Unterlagen nennen dafür 5,3 bis 5,7 mm, das Gehäuse
-rechnet mit 5,5 mm (`PCB_FRONT` im Skript).
+Am gelieferten Gerät (V3.0) nachgemessen: Von der Glasoberfläche bis zur Vorderseite der
+Platine sind es 5,5 mm (`PCB_FRONT` im Skript). Unten steht ein schwarzes Klebeband 1,1 mm
+über die Platine, dafür hat die Front innen eine flache Aussparung (`TAPE_AIR`).
 
 BOOT (oben) und RESET (darunter) werden mit einem Stift durch die zwei kleinen
 Löcher in der Rückwand gedrückt.
@@ -90,7 +90,7 @@ Neu erzeugen (Maße stehen oben im Skript, die Schrift kommt von macOS):
 ![Aufbau](bilder/powerbank_explosion.png)
 
 Statt des LiPo-Akkus haftet eine magnetische Powerbank (MagSafe-Ring) hinten im
-Schacht, durch die Wand hindurch an einem Stahlring im Gehäuse. Sie lässt sich ohne
+Schacht, direkt an einem Stahlring außen auf der Rückwand. Sie lässt sich ohne
 Werkzeug wechseln. Dicke am Schacht 36 mm, Neigung 29°.
 
 - Der Schacht passt für eine Powerbank mit 104 × 68,1 × 18 mm (gemessen, 0,5 mm Spiel
@@ -118,10 +118,14 @@ kleinen: einer im Zapfen am Bügel, einer innen in der Rückwand. Beide werden
 eingedruckt: Rückwand nach 5,0 mm und Bügel nach 17,4 mm anhalten, Magnet einlegen
 (im Bügel mit einem Tropfen Kleber), er darf nicht überstehen, dann weiterdrucken.
 Polung: Die zwei Seiten, die sich anziehen, müssen beim Bügel nach oben und bei der
-Rückwand nach unten zeigen. Der Stahlring wird von innen in die Mulde der Rückwand geklebt, dazwischen
-bleiben 0,6 mm Wand (`SKIN` im Skript).
+Rückwand nach unten zeigen.
 
-![Rückwand von innen mit Stahlring](bilder/powerbank_ring.png)
+Der Stahlring wird von außen in die 0,4 mm tiefe Mulde der Rückwand geklebt (`RING_DEEP`
+im Skript), die blanke Seite zeigt zur Powerbank. Er steht etwa 0,1 mm vor, damit er
+sicher anliegt: Im Versuch hielt er noch durch zwei Blatt Papier (etwa 0,2 mm), durch
+drei nicht mehr. Eine Wand dazwischen ist deshalb nicht möglich.
+
+![Rückwand und Schacht von hinten mit Stahlring, ohne Powerbank](bilder/powerbank_ring.png)
 
 ```bash
 /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd klipper_tablet/gehaeuse_powerbank.py

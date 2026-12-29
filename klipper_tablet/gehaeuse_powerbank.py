@@ -2,8 +2,8 @@
 # LiPo-Akku. Front und Rueckwand entstehen aus den Bausteinen von gehaeuse.py.
 #
 #   - Schacht: Rahmen hinten auf der Rueckwand. Die Powerbank liegt mit dem Ring
-#     zum Tablet und haftet durch die Wand an einem Stahlring, der von innen in
-#     die Rueckwand geklebt ist; hinten offen, zum Wechseln in die Griffmulden oben und unten fassen.
+#     zum Tablet und haftet direkt an einem Stahlring, der aussen in eine Mulde
+#     der Rueckwand geklebt ist; hinten offen, zum Wechseln in die Griffmulden oben und unten fassen.
 #   - Links (von vorn) ist Platz fuer die Stecker: USB-A versorgt das Display,
 #     USB-C laedt die Powerbank bei ausgeklapptem Buegel.
 #   - Buegel wie bei der anderen Variante, der Anschlag sitzt am Schacht.
@@ -32,9 +32,9 @@ from gehaeuse import BACK, BACK_IN, INLAY, INSERT3, OV, box, cyl, fuse, mirror, 
 BANK = (104.0, 68.1, 18.0)             # Laenge, Breite, Dicke
 BANK_R = 8.0                           # Eckenradius
 RING_END = 30.0                        # Ringmitte ab dem Ende ohne Anschluesse
-RING = (55.0, 45.0, 0.5)               # Stahlring: aussen, innen, dick
+RING = (55.0, 45.0, 0.5)               # Stahlring: aussen, innen, dick (0,6 mit Schutzfolie gemessen)
 RING_AIR = 0.3                         # Spiel der Mulde je Seite
-SKIN = 0.6                             # Wand zwischen Ring und Powerbank
+RING_DEEP = 0.4                        # Mulde aussen, zwei Lagen: der Ring steht 0,1 mm vor und liegt sicher an
 PORT_A, PORT_C = -18.5, 17.5           # Lage der Buchsen quer zur Mitte
 AIR = 0.5                              # Spiel je Seite
 PLUG_A = 25.0                          # so weit ragt der USB-A-Stecker heraus (gemessen)
@@ -76,7 +76,7 @@ def tube(outer, inner, w0, w1):
 
 
 def make_ring():
-    return tube(RING[0], RING[1], BACK + SKIN + 0.05, BACK + SKIN + 0.05 + RING[2])
+    return tube(RING[0], RING[1], BACK + RING_DEEP - RING[2], BACK + RING_DEEP)
 
 
 def make_magnets():
@@ -85,7 +85,7 @@ def make_magnets():
 
 
 def make_back():
-    ring = tube(RING[0] + 2 * RING_AIR, RING[1] - 2 * RING_AIR, BACK + SKIN, BACK_IN + 1)
+    ring = tube(RING[0] + 2 * RING_AIR, RING[1] - 2 * RING_AIR, BACK - 1, BACK + RING_DEEP)
     # Loetstecker am Display: Aussparung nach links und hinten offen
     y = g.USB_HOLE[0] / 2
     plug = box(-g.OU - 1, -g.SLIT + 1, g.USB_V - y, g.USB_V + y, BACK - 1, g.USB_W + 1)

@@ -44,6 +44,7 @@ KEYS = [(-85.0, 32.8), (-85.0, 18.4)]  # BOOT, RESET, werden von hinten gedrueck
 KEYS_W = PCB_BACK - 2.0
 BAT_V, TF_U, SPK_U = -29.0, -58.4, 45.1
 HEADERS_U = (52.3, 20.0, -11.7, -55.7)
+TAPE, RIBBON = (-49.0, -22.0, 1.1), (-17.0, 15.0, 0.6)   # Klebeband (gemessen) und Flachkabel (Foto) stehen unten ueber die Platine: u0 u1 Ueberstand
 
 # ------------------------------------------------------------------ Akku
 BATTERY = (90.0, 60.0, 6.5)
@@ -60,6 +61,7 @@ EDGE, EDGE_BACK = 3.0, 1.5
 SPLIT = PCB_BACK
 RIM, RIM_T, PLAY = 1.5, 1.1, 0.2       # Falz zwischen Front und Rueckwand
 BACK_IN, BACK = -13.4, -15.6
+TAPE_AIR = (-53.0, 19.0, 0.8)           # Aussparung dafuer innen in der Front: u0 u1 Tiefe
 VIEW = 1.5                             # Rand um das sichtbare Bild
 INSERT3, INSERT25 = 4.0, 3.5
 CASE_SCREWS = [(su * 98.4, sv * 47.2) for su in (-1, 1) for sv in (-1, 1)]
@@ -204,7 +206,7 @@ def make_front():
     k = FACE - FACE_IN - 0.6
     r1 = rect(a[0] - VIEW - k, a[1] + VIEW + k, a[2] - VIEW - k, a[3] + VIEW + k)
     window = [box(r0[0][0], r0[2][0], r0[0][1], r0[2][1], FACE_IN - 1, FACE + 1), loft(r0, FACE - k, r1, FACE)]
-    s = s.cut(window)
+    s = s.cut(window + [box(TAPE_AIR[0], TAPE_AIR[1], -IV - TAPE_AIR[2], -IV + 1, SPLIT - 1, FACE_IN)])
     body, hole = ports()
     add = [body[0].common(slab(WALL / 2, SPLIT, FACE))]
     add += [cyl(7.0, su * HOLES[0], sv * HOLES[1], PCB_FRONT, FACE_IN + 0.1) for su in (-1, 1) for sv in (-1, 1)]
@@ -346,6 +348,7 @@ def make_display():
              box(x - 25.5, x, -9, 9, PCB_BACK - 3.2, PCB_BACK),
              box(-40, 45, -30, 25, PCB_BACK - 4.5, PCB_BACK)]
     parts += [box(u - 6, u + 6, y - 8, y, PARTS_BACK, PCB_BACK) for u in HEADERS_U]
+    parts += [box(u0, u1, -y - d, -y, PCB_FRONT, -0.5) for u0, u1, d in (TAPE, RIBBON)]
     for su in (-1, 1):                 # LED-Streifen
         for sv in (-1, 1):
             mid, u = sum(LED_V) / 2, sum(STRIP) / 2
@@ -396,7 +399,7 @@ def checks(p):
     for a, b in (("front", "rueckwand"), ("rueckwand", "ruecken"), ("rueckwand", "buegel"), ("ruecken", "buegel"), ("front", "front_licht"),
                  ("front", "front_platten"), ("front", "front_akzent"), ("front_platten", "front_akzent"), ("front_licht", "front_platten"), ("front_licht", "rueckwand")):
         print("  Ueberschneidung %s / %s: %.2f mm3" % (a, b, p[a].common(p[b]).Volume))
-    for a, m in (("front", "glas"), ("front", "platine"), ("rueckwand", "platine"), ("rueckwand", "bauteile"), ("ruecken", "akku"), ("rueckwand", "akku")):
+    for a, m in (("front", "glas"), ("front", "platine"), ("front", "bauteile"), ("rueckwand", "platine"), ("rueckwand", "bauteile"), ("ruecken", "akku"), ("rueckwand", "akku")):
         print("  Abstand %s / %s: %.2f mm" % (a, m, p[a].distToShape(hard[m])[0]))
     for t in range(0, int(OPEN) + 1, 10):
         q = turn(p["buegel"], min(t, OPEN))
