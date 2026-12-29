@@ -9,7 +9,7 @@
 #   - Buegel wie bei der anderen Variante, der Anschlag sitzt am Schacht.
 #
 # Laenge, Breite, Dicke und Ringmitte der Powerbank sind gemessen, die Lage der
-# Buchsen ist aus Fotos geschaetzt. Die Stecker sind gemessen.
+# Buchsen passt nach einem Probedruck. Die Stecker sind gemessen.
 #
 # Ausfuehren:
 #   /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd klipper_tablet/gehaeuse_powerbank.py
@@ -37,7 +37,7 @@ RING_AIR = 0.3                         # Spiel der Mulde je Seite
 RING_DEEP = 0.4                        # Mulde aussen, zwei Lagen: der Ring steht 0,1 mm vor und liegt sicher an
 PORT_A, PORT_C = -18.5, 17.5           # Lage der Buchsen quer zur Mitte
 AIR = 0.5                              # Spiel je Seite
-PLUG_A = 25.0                          # so weit ragt der USB-A-Stecker heraus (gemessen)
+PLUG_A = (25.0, 20.0)                  # USB-A-Stecker: ragt heraus (gemessen), Gehaeuse hoechstens so breit
 PLUG_C = (10.3, 12.0)                  # USB-C-Loetstecker: Laenge, Breite (gemessen)
 
 # ------------------------------------------------------------------ Schacht
@@ -45,10 +45,11 @@ BANK_U1, BANK_V = 60.0, 13.4           # Ende ohne Anschluesse, Mitte
 BANK_U0 = BANK_U1 - BANK[0]
 DEEP = BANK[2] + 0.4
 PACK = BACK - DEEP
-HALF = [(0, 50.4), (72, 50.4), (77, 45.4), (77, -17.5), (71, -23.5), (0, -23.5)]
-POSTS = [(-61.0, 45.0), (-61.0, -18.6), (69.0, 27.0), (69.0, -10.0)]
-PLUGS = (-13.3, 39.4)                  # freier Bereich fuer die Stecker, v
-FEET = [(-67.0, 43.0), (69.0, 43.0)]
+HALF = [(0, 52.4), (72, 52.4), (77, 47.4), (77, -17.5), (71, -23.5), (0, -23.5)]
+CORNER_A = [(-46, -23.5), (-49.5, -27), (-73.5, -27), (-77, -23.5)]   # Ecke unter dem USB-A-Stecker, tiefer als rechts
+POSTS = [(-61.0, 45.0), (-61.0, -21.8), (69.0, 27.0), (69.0, -10.0)]
+PLUGS = (-16.6, 38.4)                  # freier Bereich fuer die Stecker, v
+FEET = [(-67.0, 44.4), (68.0, 44.4)]
 
 # ------------------------------------------------------------------ Buegel
 ARM = 10.0
@@ -56,7 +57,7 @@ EAR = DEEP - ARM - 1.4                 # Dicke der Anschlaege am Schacht
 PIVOT_V, PIVOT_W = 44.6, PACK + ARM / 2
 STAND = [(77.6, 53.6), (85, 53.6), (89, 49.6), (89, -28), (91, -33), (91, -43), (82, -52), (0, -52)]
 STAND_IN = [(0, -39), (68, -39), (77.6, -29.4)]
-STAND_FEET = [(-76.0, -45.0), (76.0, -45.0)]
+STAND_FEET = [(-76.0, -44.7), (76.0, -44.7)]
 MAGNET = (12.3, 4.2)                   # Hohlraum fuer Magnete 12 x 4 mm, ein Paar in der Mitte, 0,2 mm Luft unter dem Deckel
 MAGNETS = [(0.0, -44.5)]
 LID = 0.6                              # Deckel ueber den Magneten, sie werden waehrend einer Druckpause eingelegt
@@ -94,7 +95,7 @@ def make_back():
 
 
 def make_bay():
-    s = prism(mirror(HALF), PACK, BACK)
+    s = prism(HALF + CORNER_A + [(-u, v) for u, v in reversed(HALF[1:4])], PACK, BACK)
     s = s.makeChamfer(2.0, [e for e in s.Edges if all(abs(q.Point.z - PACK) < 1e-6 for q in e.Vertexes)])
     ears = [prism(flip([(76, 37), (84, 37), (89, 42), (89, 49.9), (85, 53.9), (76, 53.9)], su, 1), BACK - EAR, BACK) for su in (-1, 1)]
     hole = bank(AIR, BACK + 1).fuse(bank(AIR, PACK + BANK[2] - 1))
@@ -139,9 +140,9 @@ def make_stand():
 def make_plugs():
     """Platzhalter: Stecker mit Kabelbogen an der Powerbank, Kabel, Loetstecker am Display"""
     z, y = BACK - BANK[2] + 5.0, BANK_V + PORT_A
-    a = box(BANK_U0 - PLUG_A, BANK_U0, y - 8, y + 8, z - 4, z + 4)
-    bend = box(BANK_U0 - PLUG_A - 7, BANK_U0 - PLUG_A, y - 2.5, y + 2.5, z - 2.5, BACK - 0.4)
-    wire = box(-102, BANK_U0 - PLUG_A - 7, y - 2, y + 2, BACK - 4.4, BACK - 0.4)
+    a = box(BANK_U0 - PLUG_A[0], BANK_U0, y - PLUG_A[1] / 2, y + PLUG_A[1] / 2, z - 4, z + 4)
+    bend = box(BANK_U0 - PLUG_A[0] - 7, BANK_U0 - PLUG_A[0], y - 2.5, y + 2.5, z - 2.5, BACK - 0.4)
+    wire = box(-102, BANK_U0 - PLUG_A[0] - 7, y - 2, y + 2, BACK - 4.4, BACK - 0.4)
     d = box(-g.PCB[0] / 2 + 0.2 - PLUG_C[0], -g.PCB[0] / 2 + 0.2, g.USB_V - PLUG_C[1] / 2, g.USB_V + PLUG_C[1] / 2, g.USB_W - 3.2, g.USB_W + 3.2)
     return {"stecker_a": a, "stecker_c": bend, "kabel": wire, "stecker_d": d}
 
@@ -180,6 +181,11 @@ def checks(p):
     print("  Buegel: Pause vor der Lage, die ueber %.1f mm beginnt" % (BACK - 0.4 - LID - PACK))
     for n, feet in (("buegel_akzent", STAND_FEET), ("schacht_akzent", FEET)):
         print("  Abstand %s / Gummifuesse %.2f mm" % (n, min(p[n].distToShape(cyl(g.FEET_D, u, v, PACK, PACK + g.FEET_T))[0] for u, v in feet)))
+    for n, feet in (("buegel", STAND_FEET), ("schacht", FEET)):     # 0,5 mm Rand muss rundum stehen
+        for u, v in feet:
+            rim = cyl(g.FEET_D + 1.0, u, v, PACK + 0.01, PACK + g.FEET_T).cut(cyl(g.FEET_D + 0.02, u, v, PACK - 1, PACK + 2))
+            print("  Mulde %s u %.0f: Rand zu %.1f %% geschlossen" % (n, u, 100 * sum(p[k].common(rim).Volume for k in (n, n + "_akzent")) / rim.Volume))
+    print("  Abstand schacht / stecker_a %.2f mm" % p["schacht"].distToShape(plugs["stecker_a"])[0])
     print("  Abstand schacht / powerbank %.2f mm" % p["schacht"].distToShape(b)[0])
     for t in (0, 10, 20, 30, 40, 50, 60, 62):
         q = g.turn(p["buegel"], t)

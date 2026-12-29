@@ -94,8 +94,9 @@ Schacht, direkt an einem Stahlring außen auf der Rückwand. Sie lässt sich ohn
 Werkzeug wechseln. Dicke am Schacht 36 mm, Neigung 29°.
 
 - Der Schacht passt für eine Powerbank mit 104 × 68,1 × 18 mm (gemessen, 0,5 mm Spiel
-  je Seite), Ringmitte 30 mm vom Ende ohne Anschlüsse. Die Lage der Buchsen ist aus
-  Fotos geschätzt (`PORT_A` und `PORT_C` in `gehaeuse_powerbank.py`).
+  je Seite), Ringmitte 30 mm vom Ende ohne Anschlüsse. Die Lage der Buchsen
+  passt nach einem Probedruck (`PORT_A` und `PORT_C` in `gehaeuse_powerbank.py`).
+  Das Gehäuse des USB-A-Steckers darf bis 20 mm breit sein.
 - Versorgung: selbst gelötetes Kabel aus einem alten USB-A-Kabel (Stecker ragt
   höchstens 25 mm heraus) und einem USB-C-Lötstecker mit zwei Litzen (Gehäuse
   10,3 × 12 mm), dazwischen 12 bis 15 cm. Rot (5 V) an Rot, Schwarz (Masse) an
