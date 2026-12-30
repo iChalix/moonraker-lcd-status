@@ -64,6 +64,7 @@ MAGNETS = [(0.0, -44.5)]
 LID = 0.6                              # Deckel ueber den Magneten, sie werden waehrend einer Druckpause eingelegt
 
 OUT = os.path.join(HERE, "powerbank")
+g.CABLE = None                          # die LEDs bekommen 5 V von der Platine, keine Oeffnung noetig
 g.PACK, g.PIVOT_V, g.PIVOT_W, g.POSTS, g.MAGNET, g.MAGNETS = PACK, PIVOT_V, PIVOT_W, POSTS, MAGNET, MAGNETS
 
 
@@ -162,10 +163,12 @@ def printable(name, s):
 
 
 def checks(p):
-    b, plugs = bank(), dict(make_plugs(), ring=make_ring(), magnete=make_magnets())
+    b, plugs = bank(), dict(make_plugs(), ring=make_ring(), magnete=make_magnets(), litzen=g.make_led_wires())
     print("Dicke am Schacht %.1f mm" % (g.FACE - PACK))
     display = g.make_display()
     names = ("front", "rueckwand", "schacht", "buegel")
+    for m in ("platine", "bauteile"):
+        print("  Litzen / %s: %.2f mm3, Abstand Rueckwand / %s %.2f mm" % (m, plugs["litzen"].common(display[m]).Volume, m, p["rueckwand"].distToShape(display[m])[0]))
     for n in names:
         for m, s in dict(plugs, powerbank=b, **display).items():
             v = p[n].common(s).Volume
@@ -215,7 +218,7 @@ def build():
         q.exportStep(os.path.join(OUT, n + ".step"))
     preview = os.environ.get("TABLET_VORSCHAU")
     if preview:
-        for n, s in dict(p, powerbank=bank(), ring=make_ring(), magnete=make_magnets(), **make_plugs(), **g.make_display()).items():
+        for n, s in dict(p, powerbank=bank(), ring=make_ring(), magnete=make_magnets(), litzen=g.make_led_wires(), **make_plugs(), **g.make_display()).items():
             g.export_stl(s, os.path.join(preview, n + ".stl"))
     checks(p)
 

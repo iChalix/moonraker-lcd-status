@@ -47,13 +47,37 @@ fassen. Die Dateien eines Teils gehören zusammen:
 | M3×6 Senkkopf + Gewindeeinsatz M3 | 4 | Akkufach an Rückwand, von innen |
 | M3×16 Linsenkopf + Gewindeeinsatz M3 + Unterlegscheibe | 2 | Lager des Bügels, Scheibe zwischen Bügel und Akkufach |
 
-Dazu vier Gummifüße mit 10 mm Durchmesser, vier Magnete 6 × 2 mm (halten den Bügel
+Dazu ein Kabelbinder 2,5 mm (nur mit LiPo-Akku), vier Gummifüße mit 10 mm Durchmesser, vier Magnete 6 × 2 mm (halten den Bügel
 eingeklappt, Polung vor dem Einkleben prüfen) und ein Streifen Gummi für die
 Standkante des Bügels.
 
-**Licht:** Datenleitung an `GPIO38` (Stecker J7 Pin 1 oder J4 Pin 4). An den
-Steckern gibt es nur 3,3 V, deshalb die LEDs aus der Akkuleitung versorgen. Kabel
-nicht an der Antenne vorbeiführen (von vorn gesehen rechts, mittlere Höhe).
+**Licht:** Datenleitung an `GPIO38` (J7 Pin 1, Aufdruck `IO38`). J7 öffnet zum oberen
+Rand der Platine, dort ist nur 1 mm Platz: Ein Stecker passt im Gehäuse nicht hinein.
+Deshalb die Litze hinten an das Lötbein `IO38` von J7 löten, mit 220 bis 470 Ω in der
+Leitung. An den Steckern gibt es nur 3,3 V, deshalb die LEDs aus der
+Akkuleitung oder bei der Powerbank mit den 5 V vom USB-Anschluss versorgen.
+Kabel nicht an der Antenne vorbeiführen (von vorn gesehen rechts, mittlere Höhe).
+
+![Rückwand von innen mit den Kabelwegen](bilder/led_kabel.png)
+
+Einbau in die Rückwand (Blick von innen, wie von vorn gesehen):
+
+1. Die vier Stücke mit Litzen verlöten, höchstens 1,3 mm dick, und vor dem Einkleben
+   testen. Je drei Litzen (5 V, Daten, Masse) von 1 nach 2, von 2 nach 3 und von 3 nach 4.
+2. Jedes Stück auf seine Auflage kleben. Nummer und Pfeil darin geben Reihenfolge und
+   Datenrichtung an, die Kerbe an der Innenkante gehört zur Schnittmarke zwischen der
+   zweiten und dritten LED. Die Enden mit den Lötstellen stehen 1,5 mm über, dort gehen die
+   Litzen nach unten zum Boden.
+3. Litzen einzeln in die Kabelhalter drücken. Die Öffnung ist 1,3 mm breit (`CLIP_OPEN` im
+   Skript), damit nichts herausrutscht. Von J7 läuft die Datenleitung oben nach rechts
+   und innen am Stück 1 vorbei nach unten zu dessen Anfang.
+4. 5 V und Masse anschließen, sie versorgen über die Kette alle Stücke:
+   - **Mit LiPo-Akku:** aus der Akkuleitung durch die Öffnung in der Rückwand an das untere
+     Ende von Stück 2. Neben der Öffnung liegen beide Litzen auf einem Sattel: Kabelbinder
+     (2,5 mm breit) durch den Tunnel darunter fädeln, über den Litzen festziehen, den Kopf
+     seitlich neben den Sattel legen. Er fängt den Zug ab.
+   - **Mit Powerbank:** direkt von der Platine an das obere Ende von Stück 3, siehe
+     [Variante mit Powerbank](#variante-mit-powerbank).
 
 **Statusanzeige ([Firmware](../arduino/KlipperTablet)):** 16 LEDs hinter 8 Segmenten, je zwei
 LEDs pro Segment. Reihenfolge der Kette, von vorn gesehen: rechts oben, links oben,
@@ -104,9 +128,14 @@ Werkzeug wechseln. Dicke am Schacht 36 mm, Neigung 29°.
   Kurzschluss messen. Das Kabel läuft hinter dem Bügel entlang.
 - Der Einschaltknopf der Powerbank liegt in der oberen Griffmulde (Lage: `BUTTON` im Skript).
 - Laden über USB-C der Powerbank bei ausgeklapptem Bügel, oder Powerbank abnehmen.
-- Der Anschluss `BAT` bleibt frei. **Niemals die 5 V der Powerbank an `BAT` legen.**
-- Die LEDs hängen an derselben Lötstelle neben der Powerbank, die Öffnung dort führt
-  ins Gehäuse.
+- In die Buchse `BAT` kommt nichts. **Niemals die 5 V der Powerbank an `BAT` legen.**
+- Die LEDs bekommen 5 V von der Rückseite der Platine: 5 V an der Diode `D3` (Seite ohne
+  Strich), Masse am Minus-Bein von `BAT`. Vorher bei angestecktem USB nachmessen, dann
+  stromlos löten. Nicht mit `D5` verwechseln, und das Plus-Bein von `BAT` nicht berühren.
+  Die Rückwand hat hier deshalb keine Kabelöffnung.
+
+  ![5 V und Masse auf der Platine](bilder/led_5v.jpg)
+
 - BOOT und RESET sind bei ausgeklapptem Bügel erreichbar.
 
 Front wie oben (`gehaeuse/front*`). Rückwand, Schacht und Bügel liegen in `powerbank/`:

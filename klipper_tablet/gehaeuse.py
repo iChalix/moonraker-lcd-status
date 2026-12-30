@@ -43,7 +43,8 @@ USB_V, USB_W = -0.7, -8.7
 KEYS = [(-85.0, 32.8), (-85.0, 18.4)]  # BOOT, RESET, werden von hinten gedrueckt
 KEYS_W = PCB_BACK - 2.0
 BAT_V, TF_U, SPK_U = -29.0, -58.4, 45.1
-HEADERS_U = (52.3, 20.0, -11.7, -55.7)
+HEADERS = [(46.0, 58.0), (14.0, 26.0), (-18.0, -6.0), (-66.3, -45.3)]   # J6, J7, J10, J4: u von, bis
+HEADERS_V, HEADERS_H = 41.0, 6.0       # untere Kante (die flachen Loetbeine reichen 1,5 mm weiter), Hoehe ueber der Platine (gemessen 5 bis 6)
 TAPE, RIBBON = (-49.0, -22.0, 1.1), (-17.0, 15.0, 0.6)   # Klebeband (gemessen) und Flachkabel (Foto) stehen unten ueber die Platine: u0 u1 Ueberstand
 
 # ------------------------------------------------------------------ Akku
@@ -68,13 +69,23 @@ CASE_SCREWS = [(su * 98.4, sv * 47.2) for su in (-1, 1) for sv in (-1, 1)]
 SINK = 1.5
 USB_HOLE, USB_WALL = (13.6, 8.0), 1.6  # Tunnel fuer den ganzen Stecker
 SLIT = PCB[0] / 2 + 0.7
-CABLE = (-57.0, 16.0, 10.0, 8.0)       # Durchgang fuer den Akkustecker
+CABLE = (-57.0, 16.0, 10.0, 8.0)       # Durchgang fuer den Akkustecker, None = geschlossen, dann auch ohne Zugentlastung
 
 # ------------------------------------------------------------------ Licht
 LED_V = (17.5, 34.2)                   # Mitte der Leuchtsegmente, oben und unten
 LED_STEP, LED_N = 1000 / 144, 4        # LED-Abstand, LEDs je Streifenstueck (zwei je Segment)
 STRIP = (91.1, 103.1)                  # Streifen quer: von, bis
 STRIP_W = -5.3                         # Vorderseite des Streifens
+SEAT = (91.4, 102.9, 13.4, 38.3)       # Auflage in der Rueckwand: quer von, bis, laengs von, bis; die Enden mit den Loetstellen bleiben frei
+CHAIN = [(1, 1, 1), (-1, 1, -1), (-1, -1, -1), (1, -1, 1)]   # Reihenfolge der Streifen: Seite u, Seite v, Datenrichtung
+CLIP = (5.0, 1.4, 8.0, 1.7, 0.4, 0.3)  # Kabelhalter: Breite innen (drei Litzen nebeneinander), Wand, Laenge, Hoehe bis zur Nase, Lippe, Fase
+CLIP_OPEN = 1.3                        # Oeffnung oben: eine Litze geht gerade so durch
+LANE_TOP, LANE_BOTTOM, LANE_LEFT, LANE_RIGHT, LANE_POWER = 38.0, -36.0, -79.0, 82.0, 13.0   # Kabelwege
+CLIPS = ([(u, LANE_TOP, 0) for u in (-72, -27, 0, 36, 72)] + [(u, LANE_BOTTOM, 0) for u in (-72, -42, -14, 14, 42, 72)]
+         + [(LANE_LEFT, 0, 1), (LANE_RIGHT, 24, 1)])   # u, v, laengs v
+RELIEF = (-72.5, 8.0, 6.0, 2.0)        # Zugentlastung fuer 5 V und Masse: Sattel, u Mitte, Laenge, Breite, Hoehe
+TIE = (3.4, 1.6, 0.6)                  # Tunnel darunter fuer einen Kabelbinder 2,5 mm: breit, hoch, in den Boden versenkt
+VENT = (-32.0, -23.0)                  # Luftschlitze unten, darunter liegt der Kabelweg
 GLOW_U, GLOW_W = 93.5, -3.5            # Segmente: ab u bis um die Kante, Tiefe
 INLAY = 0.6                            # Tiefe der Farbeinlagen
 
@@ -167,6 +178,75 @@ def text(t, height, w0, w1):
     return c
 
 
+def clip(u, v, along):
+    """Kabelhalter: zwei Waende mit Nasen unter 45 Grad, die Litzen werden von oben eingedrueckt"""
+    gap, wall, length, h, lip, bevel = CLIP
+    a, b, z = gap / 2, CLIP_OPEN / 2, BACK_IN - 0.1
+    tip = BACK_IN + h + a - b
+    half = [(a + wall, z), (a + wall, tip + lip + bevel), (b + bevel, tip + lip + bevel), (b, tip + lip), (b, tip), (a, BACK_IN + h), (a, z)]
+    out = []
+    for m in (-1, 1):
+        s = Part.Face(Part.makePolygon([V(-length / 2, m * p, w) for p, w in half + half[:1]])).extrude(V(length, 0, 0))
+        if along:
+            s.rotate(V(0, 0, 0), V(0, 0, 1), 90)
+        s.translate(V(u, v, 0))
+        out.append(s)
+    return out
+
+
+def seats():
+    """Auflagen fuer die LED-Streifen, dazu Nummer, Pfeil der Datenrichtung und Kerbe fuer die Mitte als Vertiefung"""
+    add, cut = [], []
+    u0, u1, v0, v1 = SEAT
+    top, mid, c = STRIP_W - 0.6, sum(LED_V) / 2, (u0 + u1) / 2
+    for i, (su, sv, d) in enumerate(CHAIN):
+        add += [prism(flip(rect(u0, u1, v0, v1), su, sv), BACK_IN - 0.1, top), prism(flip(rect(u1 - 0.1, IU + 0.1, v0, v1), su, sv), BACK_IN - 0.1, SPLIT - RIM - PLAY)]
+        number = text(str(i + 1), 7.0, top - 0.4, top + 1)
+        number.translate(V(su * c, sv * mid - d * 6, 0))
+        cut += number.Solids
+        cut.append(prism([(su * c + x, sv * mid + d * y) for x, y in ((-1, -1), (1, -1), (1, 5), (3.5, 5), (0, 9.5), (-3.5, 5), (-1, 5))], top - 0.4, top + 1))
+        cut.append(prism(flip([(u0 - 0.1, mid - 0.8), (u0 + 1.2, mid), (u0 - 0.1, mid + 0.8)], su, sv), top - 1.2, top + 1))
+    return add, cut
+
+
+def relief():
+    """Zugentlastung: Sattel, darunter ein Tunnel fuer den Kabelbinder mit Auslauf auf beiden Seiten"""
+    u, length, width, h = RELIEF
+    a, t, deep = TIE
+    v, y, z = LANE_POWER, width / 2, BACK_IN - deep
+    add = [box(u - length / 2, u + length / 2, v - y, v + y, BACK_IN - 0.1, BACK_IN + h)]
+    ramp = [(-y - 5, BACK_IN + 0.01), (-y - 2, z), (y + 2, z), (y + 5, BACK_IN + 0.01), (y + 5, BACK_IN + t - deep), (-y - 5, BACK_IN + t - deep)]
+    cut = Part.Face(Part.makePolygon([V(u - a / 2, v + p, w) for p, w in ramp + ramp[:1]])).extrude(V(a, 0, 0))
+    return add, [cut]
+
+
+def make_tie():
+    """Platzhalter: Kabelbinder um Sattel und Litzen, der Kopf sitzt daneben"""
+    u, length, width, h = RELIEF
+    v, y, top = LANE_POWER, width / 2, BACK_IN + h + 1.4
+    return Part.makeCompound([box(u - 1.25, u + 1.25, v - y - 1.2, v + y + 1.2, top, top + 1.2), box(u - 2.4, u + 2.4, v - y - 5.2, v - y - 0.2, BACK_IN + 0.05, BACK_IN + 4.6)])
+
+
+def make_led_wires():
+    """Platzhalter: je drei Litzen in den Kabelwegen, in Klammern die Streifen, die sie verbinden"""
+    z0, z1, e = BACK_IN + 0.05, BACK_IN + 1.5, LED_V[0] - 7.5
+    end = sum(LED_V) / 2 + LED_N * LED_STEP / 2 + 0.3
+    lane = lambda u0, u1, v0, v1: box(min(u0, u1), max(u0, u1), min(v0, v1), max(v0, v1), z0, z1)  # noqa: E731
+    k = 2.0
+    out = [lane(-93.5, 93.5, LANE_TOP - k, LANE_TOP + k).cut(Part.makeCompound([lane(su * 91, su * 95, 0, 60) for su in (-1, 1)])),      # 1 - 2
+           lane(LANE_LEFT - k, LANE_LEFT + k, -e - 2.4, e + 2.4), lane(LANE_LEFT, -90, e, e + 2.4), lane(LANE_LEFT, -90, -e - 2.4, -e),   # 2 - 3
+           lane(-88, 88, LANE_BOTTOM - 0.9, LANE_BOTTOM + 2.4),                                                                          # 3 - 4
+           lane(LANE_RIGHT - 1, LANE_RIGHT + 1, e, LANE_TOP), lane(LANE_RIGHT, 90, e, e + 1.5)]                                          # J7 - 1
+    if CABLE:                          # 5 V und Masse durch die Oeffnung an 2, sonst von der Platine (Diode D3) an 3
+        out += [lane(-60, RELIEF[0] + RELIEF[1] / 2 + 0.1, LANE_POWER - 1.4, LANE_POWER + 1.4), lane(RELIEF[0] - RELIEF[1] / 2 - 0.1, -90, LANE_POWER - 1.4, LANE_POWER + 1.4),
+                box(RELIEF[0] - RELIEF[1] / 2, RELIEF[0] + RELIEF[1] / 2, LANE_POWER - 1.4, LANE_POWER + 1.4, BACK_IN + RELIEF[3] + 0.02, BACK_IN + RELIEF[3] + 1.4)] + make_tie().Solids
+    else:
+        out.append(lane(-72.8, LANE_LEFT + k, -20, -17.2))
+        out.append(lane(LANE_LEFT - 0.8, LANE_LEFT + k, -20, -e - 2.4))
+    out += [box(min(su * 92, su * 102), max(su * 92, su * 102), min(sv * end, sv * (end + 1.6)), max(sv * end, sv * (end + 1.6)), z0, STRIP_W) for su in (-1, 1) for sv in (-1, 1)]
+    return Part.makeCompound(out)
+
+
 def ports():
     """Koerper der Tunnel links und ihre Oeffnungen"""
     y, z = USB_HOLE[0] / 2, USB_HOLE[1] / 2
@@ -243,23 +323,26 @@ def make_back():
     body, hole = ports()
     inside = slab(RIM_T + PLAY, BACK, SPLIT)
     add = [b.common(inside) for b in body] + [cyl(5.6, u, v, BACK_IN - 0.1, KEYS_W - 0.8) for u, v in KEYS] + [cyl(7.2, u, v, BACK_IN - 0.1, SPLIT).common(inside) for u, v in CASE_SCREWS]
-    for su in (-1, 1):                 # Stuetzen halten den LED-Streifen
-        for v in (-38, -13.7, 13.7, 38):
-            add.append(prism(flip(rect(94.6, 99.6, v - 1.5, v + 1.5), su, 1), BACK_IN - 0.1, STRIP_W - 0.6))
+    seat, marks = seats()
+    saddle, tunnel = relief() if CABLE else ([], [])
+    add += seat + saddle + [x for c in CLIPS for x in clip(*c)]
     add += [cyl(MAGNET[0] + 2.8, u, v, BACK_IN - 0.1, BACK + 0.8 + MAGNET[1]) for u, v in MAGNETS]
     s = fuse(s, *add)
-    cut = list(hole) + [cyl(2.4, u, v, BACK - 1, 0) for u, v in KEYS]
+    cut = list(hole) + marks + tunnel + [cyl(2.4, u, v, BACK - 1, 0) for u, v in KEYS]
     cut += [cone(4.0, 2.4, u, v, BACK - 0.01, BACK + 0.8) for u, v in KEYS]
     for u, v in CASE_SCREWS:
         cut += [cyl(3.4, u, v, BACK - 1, 0), cyl(6.4, u, v, BACK - 1, BACK + SINK), cone(6.4, 3.4, u, v, BACK + SINK, BACK + SINK + 1.6)]
     for u, v in POSTS:
         cut += [cyl(3.4, u, v, BACK - 1, BACK_IN + 1), cone(3.4, 6.4, u, v, BACK_IN - 1.7, BACK_IN + 0.01)]
     cut += [cyl(MAGNET[0], u, v, BACK + 0.8, BACK + 1.8 + MAGNET[1]) for u, v in MAGNETS]
-    u, v, a, b = CABLE
-    cut.append(box(u - a / 2, u + a / 2, v - b / 2, v + b / 2, BACK - 1, BACK_IN + 1))
+    if CABLE:
+        u, v, a, b = CABLE
+        cut.append(box(u - a / 2, u + a / 2, v - b / 2, v + b / 2, BACK - 1, BACK_IN + 1))
+        a, b = a / 2, b / 2                # Innenkante gebrochen, damit sie nicht in die Litzen schneidet
+        cut.append(loft(rect(u - a, u + a, v - b, v + b), BACK_IN - 1.0, rect(u - a - 1, u + a + 1, v - b - 1, v + b + 1), BACK_IN + 0.01))
     for i in range(-7, 8):             # Luft: unten im Ruecken, oben in der Wand
         u = i * 7.0
-        cut.append(prism([(u - 4, -37), (u - 1.4, -37), (u + 4, -23), (u + 1.4, -23)], BACK - 1, BACK_IN + 1))
+        cut.append(prism([(u - 2.8, VENT[0]), (u - 0.2, VENT[0]), (u + 2.8, VENT[1]), (u + 0.2, VENT[1])], BACK - 1, BACK_IN + 1))
         cut.append(box(u - 1.2, u + 1.2, IV - 1, OV + 1, BACK_IN + 1.4, SPLIT - RIM - 0.9))
     for su in (-1, 1):                 # Griffrillen
         for i in range(-5, 6):
@@ -346,7 +429,8 @@ def make_display():
              box(SPK_U - 4, SPK_U + 4, -y, -y + 7.6, PARTS_BACK, PCB_BACK),
              box(x - 25.5, x, -9, 9, PCB_BACK - 3.2, PCB_BACK),
              box(-40, 45, -30, 25, PCB_BACK - 4.5, PCB_BACK)]
-    parts += [box(u - 6, u + 6, y - 8, y, PARTS_BACK, PCB_BACK) for u in HEADERS_U]
+    parts += [box(u0, u1, HEADERS_V, y, PCB_BACK - HEADERS_H, PCB_BACK) for u0, u1 in HEADERS]
+    parts += [box(u0, u1, HEADERS_V - 1.5, HEADERS_V, PCB_BACK - 2.5, PCB_BACK) for u0, u1 in HEADERS]
     parts += [box(u0, u1, -y - d, -y, PCB_FRONT, -0.5) for u0, u1, d in (TAPE, RIBBON)]
     for su in (-1, 1):                 # LED-Streifen
         for sv in (-1, 1):
@@ -387,7 +471,7 @@ def steep(s):
 
 
 def checks(p):
-    hard = dict(make_display(), akku=make_battery())
+    hard = dict(make_display(), akku=make_battery(), litzen=make_led_wires())
     case = ("front", "front_licht", "rueckwand", "ruecken", "buegel")
     print("Aussenmass %.1f x %.1f, Dicke %.1f, am Ruecken %.1f mm" % (2 * OU, 2 * OV, FACE - BACK, FACE - PACK))
     for n in case:
@@ -428,7 +512,7 @@ def build():
         q.exportStep(os.path.join(OUT, n + ".step"))
     preview = os.environ.get("TABLET_VORSCHAU")   # Ordner fuer die Teile in Einbaulage (Bilder)
     if preview:
-        for n, s in dict(p, akku=make_battery(), **make_display()).items():
+        for n, s in dict(p, akku=make_battery(), litzen=make_led_wires(), **make_display()).items():
             export_stl(s, os.path.join(preview, n + ".stl"))
     checks(p)
 
