@@ -10,9 +10,11 @@
 #include <cstring>
 #include "Rotate.h"
 
+#ifndef THUMB_BOXES   // KlipperTablet legt eigene Größen in seiner config.h fest
 static constexpr int THUMB_W = 128, THUMB_H = 72;      // Platz neben der Prozentzahl
 static constexpr int FILE_THUMB_W = 184, FILE_THUMB_H = 104;   // und in der Dateiauswahl
 static constexpr int BIG_THUMB_D = 432;                // Diagonale der großen Ansicht im runden Display
+#endif
 static constexpr int THUMB_MIN = 64;                   // kleinere Bilder sind nur Symbole
 static constexpr int THUMB_MAX = 640;                  // größere kosten zu viel Speicher
 static constexpr size_t THUMB_FILE_MAX = 512 * 1024;

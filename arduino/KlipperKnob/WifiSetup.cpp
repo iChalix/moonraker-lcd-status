@@ -6,6 +6,10 @@
 #include <DNSServer.h>
 #include <Preferences.h>
 
+#ifndef DEVICE_NAME          // KlipperTablet setzt hier seinen eigenen Namen
+#define DEVICE_NAME "KlipperKnob"
+#endif
+
 namespace {
 
 constexpr int MAX_NETWORKS = 15;
@@ -57,7 +61,7 @@ void scanNetworks() {
 const char *PAGE_HEAD =
   "<!DOCTYPE html><html lang='de'><head><meta charset='utf-8'>"
   "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-  "<title>KlipperKnob WLAN</title><style>"
+  "<title>" DEVICE_NAME " WLAN</title><style>"
   "body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:24px;max-width:480px}"
   "h1{font-size:1.4em}label.n{display:block;padding:12px;margin:6px 0;background:#222;border-radius:10px}"
   "input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:12px;font-size:1em;"
@@ -68,7 +72,7 @@ const char *PAGE_HEAD =
 void handleRoot() {
   lastRequestAt = millis();
   String page = PAGE_HEAD;
-  page += "<h1>KlipperKnob einrichten</h1><form method='post' action='/save'>";
+  page += "<h1>" DEVICE_NAME " einrichten</h1><form method='post' action='/save'>";
   page += "<p>WLAN auswählen:</p>";
   for (int i = 0; i < networkCount; i++) {
     String e = htmlEscape(networks[i]);
@@ -158,7 +162,7 @@ void portalStart(bool automatic) {
 
   uint8_t mac[6];
   WiFi.macAddress(mac);
-  snprintf(apName, sizeof(apName), "KlipperKnob-%02X%02X", mac[4], mac[5]);
+  snprintf(apName, sizeof(apName), DEVICE_NAME "-%02X%02X", mac[4], mac[5]);
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
   WiFi.softAP(apName);
 

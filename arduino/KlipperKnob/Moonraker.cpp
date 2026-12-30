@@ -21,6 +21,10 @@
 #include <algorithm>
 #include <vector>
 
+#ifndef MDNS_NAME            // KlipperTablet setzt hier seinen eigenen Namen
+#define MDNS_NAME "klipperknob"
+#endif
+
 namespace {
 
 enum class CmdType : uint8_t {
@@ -934,7 +938,7 @@ void refreshAll() {
 
 // Moonraker meldet sich als _moonraker._tcp, wenn [zeroconf] aktiv ist.
 void discoverMdns() {
-  if (!mdnsStarted) mdnsStarted = MDNS.begin("klipperknob");
+  if (!mdnsStarted) mdnsStarted = MDNS.begin(MDNS_NAME);
   if (!mdnsStarted) return;
   int n = MDNS.queryService("moonraker", "tcp");
   for (int i = 0; i < n; i++) {

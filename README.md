@@ -28,7 +28,7 @@ Menü bedienen.
 | Text-LCD über WLAN (ESP8266) | ja | [`arduino/MoonrakerLcdWifi`](arduino/MoonrakerLcdWifi) | [Nutprofil oder Tisch, Deckel für den D1](#mit-wemos-d1-mini-pro-statt-nano) | [Netzwerk-Display](#netzwerk-display-esp8266) |
 | BLE-USB-Brücke für den Nano (ESP32-S3) | ja | [`firmware/ble-usb-bridge`](firmware/ble-usb-bridge) | [`cad/ble_bruecke`](cad/ble_bruecke) | [eigene README](firmware/ble-usb-bridge/README.md) |
 | KlipperKnob, rundes Farbdisplay mit Drehknopf | nein | [`arduino/KlipperKnob`](arduino/KlipperKnob) | [`cad/knob_reaktor`](cad/knob_reaktor) | [eigene README](arduino/KlipperKnob/README.md) |
-| Klipper-Tablet, 7 Zoll (Entwurf) | nein | noch keine | [`klipper_tablet`](klipper_tablet) | [eigene README](klipper_tablet/README.md) |
+| Klipper-Tablet, 7 Zoll (Entwurf) | nein | [`arduino/KlipperTablet`](arduino/KlipperTablet) | [`klipper_tablet`](klipper_tablet) | [eigene README](klipper_tablet/README.md) |
 
 Der Dienst liegt in [`moonraker_lcd/`](moonraker_lcd), seine Beispielkonfiguration
 in [`config/`](config), die Beschreibung des Protokolls in [`docs/`](docs).
