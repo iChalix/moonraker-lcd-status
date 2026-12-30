@@ -2,8 +2,8 @@
 # (DIS08070H V3.0, 800x480) und LiPo-Akku 656090 (90 x 60 x 6,5 mm).
 #
 # Aufbau:
-#   - Front: Rahmen vor dem Glas. Die Platine wird mit 4x M2,5x6 von hinten auf
-#     Dome geschraubt (Gewindeeinsaetze M2,5).
+#   - Front: Rahmen vor dem Glas. Die Platine wird mit 4x M3x6 von hinten auf
+#     Dome geschraubt (Gewindeeinsaetze M3).
 #   - Rueckwand: flache Schale, 4x M3x12 Senkkopf in Gewindeeinsaetze der Front.
 #   - Ruecken: Akkufach, 4x M3x6 Senkkopf von innen durch die Rueckwand. Die
 #     Rueckwand trennt den Akku von der Elektronik.
@@ -63,7 +63,7 @@ RIM, RIM_T, PLAY = 1.5, 1.1, 0.2       # Falz zwischen Front und Rueckwand
 BACK_IN, BACK = -13.4, -15.6
 TAPE_AIR = (-53.0, 19.0, 0.8)           # Aussparung dafuer innen in der Front: u0 u1 Tiefe
 VIEW = 1.5                             # Rand um das sichtbare Bild
-INSERT3, INSERT25 = 4.0, 3.5
+INSERT3 = 4.0
 CASE_SCREWS = [(su * 98.4, sv * 47.2) for su in (-1, 1) for sv in (-1, 1)]
 SINK = 1.5
 USB_HOLE, USB_WALL = (13.6, 8.0), 1.6  # Tunnel fuer den ganzen Stecker
@@ -188,11 +188,11 @@ def glow():
 
 
 def frame(d):
-    """Platte um das Bild, um d groesser"""
+    """Platte um das Bild, um d groesser. Aussen bleiben 2 mm schwarzer Rand plan auf dem Bett."""
     e = 0.41 * d
     half = [(0, 50.0 + d), (84 + e, 50.0 + d), (89 + d, 45 + e), (89 + d, 13.5 - e), (86 + d, 10.5 - e),
-            (86 + d, e - 10.5), (89 + d, e - 13.5), (89 + d, -45 - e), (82 + e, -52 - d),
-            (49 - e, -52 - d), (44 - e, -47 - d), (0, -47 - d)]
+            (86 + d, e - 10.5), (89 + d, e - 13.5), (89 + d, -43.4 - e), (82 + e, -50.4 - d),
+            (47.4 - e, -50.4 - d), (44 - e, -47 - d), (0, -47 - d)]
     return mirror(half)
 
 
@@ -209,7 +209,7 @@ def make_front():
     s = s.cut(window + [box(TAPE_AIR[0], TAPE_AIR[1], -IV - TAPE_AIR[2], -IV + 1, SPLIT - 1, FACE_IN)])
     body, hole = ports()
     add = [body[0].common(slab(WALL / 2, SPLIT, FACE))]
-    add += [cyl(7.0, su * HOLES[0], sv * HOLES[1], PCB_FRONT, FACE_IN + 0.1) for su in (-1, 1) for sv in (-1, 1)]
+    add += [cyl(7.6, su * HOLES[0], sv * HOLES[1], PCB_FRONT, FACE_IN + 0.1) for su in (-1, 1) for sv in (-1, 1)]
     add += [cyl(7.2, u, v, SPLIT, FACE_IN + 0.1).common(hull) for u, v in CASE_SCREWS]
     mid = sum(LED_V) / 2
     for su in (-1, 1):                 # Kammern: jedes LED-Paar leuchtet nur in sein Segment
@@ -218,22 +218,21 @@ def make_front():
                 add.append(prism(flip(rect(91.0, IU + 0.1, v - 0.5, v + 0.5), su, sv), STRIP_W, FACE_IN + 0.1))
             add.append(prism(flip(rect(91.0, 91.9, LED_V[0] - 8.4, LED_V[1] + 8.4), su, sv), STRIP_W, FACE_IN + 0.1))
     s = fuse(s, *add)
-    s = s.cut([cyl(INSERT25, su * HOLES[0], sv * HOLES[1], PCB_FRONT - 1, PCB_FRONT + 5.5) for su in (-1, 1) for sv in (-1, 1)]
+    s = s.cut([cyl(INSERT3, su * HOLES[0], sv * HOLES[1], PCB_FRONT - 1, PCB_FRONT + 5.5) for su in (-1, 1) for sv in (-1, 1)]
               + [cyl(INSERT3, u, v, SPLIT - 1, SPLIT + 6.5) for u, v in CASE_SCREWS] + hole)
     ribs = Part.makeCompound(add)
     light = Part.makeCompound([s.common(g).cut(ribs).removeSplitter() for g in glow()])
     plate = prism(frame(0), FACE - INLAY, FACE).cut(window).removeSplitter()
-    gap = prism(frame(0.8), FACE - 0.5, FACE + 1).cut(prism(frame(0), FACE - 1, FACE + 2))
-    accent = [text("KLIPPER", 3.8, FACE - INLAY, FACE)]
-    accent[0].translate(V(0, -50.0, 0))
+    accent = [text("KLIPPER", 3.2, FACE - INLAY, FACE)]
+    accent[0].translate(V(0, -49.6, 0))
     for su in (-1, 1):
         for i in range(3):             # Pfeile neben den Leuchtsegmenten, Balken neben der Schrift
             u = 90.6 + i * 3.2
             accent.append(prism(flip([(u, 4), (u + 1.4, 4), (u + 3.4, 0), (u + 1.4, -4), (u, -4), (u + 2, 0)], su, 1), FACE - INLAY, FACE))
             u = 14 + i * 4.5
-            accent.append(prism(flip([(u, -51.2), (u + 2.6, -51.2), (u + 4.6, -48.8), (u + 2, -48.8)], su, 1), FACE - INLAY, FACE))
+            accent.append(prism(flip([(u, -50.8), (u + 2.6, -50.8), (u + 4.6, -48.4), (u + 2, -48.4)], su, 1), FACE - INLAY, FACE))
     accent = Part.makeCompound([x for c in accent for x in c.Solids])
-    s = s.cut([light, plate, gap, accent]).removeSplitter()
+    s = s.cut([light, plate, accent]).removeSplitter()
     return {"front": s, "front_licht": light, "front_platten": plate, "front_akzent": accent}
 
 

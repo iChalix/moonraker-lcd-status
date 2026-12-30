@@ -36,6 +36,7 @@ RING = (55.0, 45.0, 0.5)               # Stahlring: aussen, innen, dick (0,6 mit
 RING_AIR = 0.3                         # Spiel der Mulde je Seite
 RING_DEEP = 0.4                        # Mulde aussen, zwei Lagen: der Ring steht 0,1 mm vor und liegt sicher an
 PORT_A, PORT_C = -18.5, 17.5           # Lage der Buchsen quer zur Mitte
+BUTTON = (14.0, 5.0, 9.0)              # Einschaltknopf an der langen Seite oben: ab dem Ende mit den Anschluessen, ab der Rueckseite, Laenge (vom Foto)
 AIR = 0.5                              # Spiel je Seite
 PLUG_A = (25.0, 20.0)                  # USB-A-Stecker: ragt heraus (gemessen), Gehaeuse hoechstens so breit
 PLUG_C = (10.3, 12.0)                  # USB-C-Loetstecker: Laenge, Breite (gemessen)
@@ -102,9 +103,10 @@ def make_bay():
     s = fuse(s, *ears).cut(hole)
     v0, v1 = PLUGS
     cut = [box(-120, BANK_U0 + 10, v0, v1, PACK - 1, BACK + 1).cut(prism(flip(rect(76, 90, 36, 54), -1, 1), BACK - EAR, BACK + 1))]
-    for v in (BANK_V + BANK[1] / 2 + 2, BANK_V - BANK[1] / 2 - 2):   # Griffmulden
-        cut.append(prism([(-24, v - 6), (24, v - 6), (24, v + 6), (-24, v + 6)], PACK + 5, PACK + 10))
-        cut.append(g.loft([(-29, v - 6), (29, v - 6), (29, v + 6), (-29, v + 6)], PACK - 0.01, [(-24, v - 6), (24, v - 6), (24, v + 6), (-24, v + 6)], PACK + 5))
+    knob = BANK_U0 + BUTTON[0] - 12    # die obere Griffmulde reicht bis ueber den Knopf der Powerbank
+    for v, u in ((BANK_V + BANK[1] / 2 + 2, knob), (BANK_V - BANK[1] / 2 - 2, -24)):   # Griffmulden
+        cut.append(prism(rect(u, 24, v - 6, v + 6), PACK + 5, PACK + 10))
+        cut.append(g.loft(rect(u - 5, 29, v - 6, v + 6), PACK - 0.01, rect(u, 24, v - 6, v + 6), PACK + 5))
     cut += [cyl(INSERT3, u, v, BACK - 6.0, BACK + 1) for u, v in POSTS]
     cut += [cyl(g.FEET_D, u, v, PACK - 1, PACK + g.FEET_T) for u, v in FEET]
     cut += [Part.makeCylinder(INSERT3 / 2, 10, V(su * 78, PIVOT_V, PIVOT_W), V(-su, 0, 0)) for su in (-1, 1)]

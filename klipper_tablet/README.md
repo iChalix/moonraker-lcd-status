@@ -1,8 +1,8 @@
 # Klipper-Tablet (Entwurf)
 
-Tabletähnliches Bediengerät für Klipper-Drucker mit Akku. Bisher gibt es nur den
-Gehäuseentwurf, noch keine Firmware. Der Bildschirminhalt auf den Bildern ist ein
-Beispiel.
+Tabletähnliches Bediengerät für Klipper-Drucker mit Akku. Hier liegt das Gehäuse, die
+Firmware liegt in [`arduino/KlipperTablet`](../arduino/KlipperTablet). Der
+Bildschirminhalt auf den Bildern ist ein Beispiel.
 
 | Teil | Daten |
 |---|---|
@@ -42,7 +42,7 @@ fassen. Die Dateien eines Teils gehören zusammen:
 
 | Schrauben | Anzahl | Wofür |
 |---|---|---|
-| M2,5×6 + Gewindeeinsatz M2,5 | 4 | Platine an Front |
+| M3×6 mit flachem Kopf (höchstens 6 mm Durchmesser) + Gewindeeinsatz M3 | 4 | Platine an Front |
 | M3×12 Senkkopf + Gewindeeinsatz M3 | 4 | Rückwand an Front |
 | M3×6 Senkkopf + Gewindeeinsatz M3 | 4 | Akkufach an Rückwand, von innen |
 | M3×16 Linsenkopf + Gewindeeinsatz M3 + Unterlegscheibe | 2 | Lager des Bügels, Scheibe zwischen Bügel und Akkufach |
@@ -55,7 +55,7 @@ Standkante des Bügels.
 Steckern gibt es nur 3,3 V, deshalb die LEDs aus der Akkuleitung versorgen. Kabel
 nicht an der Antenne vorbeiführen (von vorn gesehen rechts, mittlere Höhe).
 
-**Statusanzeige (geplant, noch keine Firmware):** 16 LEDs hinter 8 Segmenten, je zwei
+**Statusanzeige ([Firmware](../arduino/KlipperTablet)):** 16 LEDs hinter 8 Segmenten, je zwei
 LEDs pro Segment. Reihenfolge der Kette, von vorn gesehen: rechts oben, links oben,
 links unten, rechts unten. So läuft kein Kabel an der Antenne vorbei.
 
@@ -102,6 +102,7 @@ Werkzeug wechseln. Dicke am Schacht 36 mm, Neigung 29°.
   10,3 × 12 mm), dazwischen 12 bis 15 cm. Rot (5 V) an Rot, Schwarz (Masse) an
   Schwarz, Datenleitungen und Schirm isolieren. Vor dem Anstecken Polung und
   Kurzschluss messen. Das Kabel läuft hinter dem Bügel entlang.
+- Der Einschaltknopf der Powerbank liegt in der oberen Griffmulde (Lage: `BUTTON` im Skript).
 - Laden über USB-C der Powerbank bei ausgeklapptem Bügel, oder Powerbank abnehmen.
 - Der Anschluss `BAT` bleibt frei. **Niemals die 5 V der Powerbank an `BAT` legen.**
 - Die LEDs hängen an derselben Lötstelle neben der Powerbank, die Öffnung dort führt
