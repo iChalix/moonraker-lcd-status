@@ -479,7 +479,7 @@ void openPicture() {
 // ---------------------------------------------------------------
 // Statusseite
 // ---------------------------------------------------------------
-lv_obj_t *sHot, *sBed, *sSpeed, *sFlow, *sZ, *sPct, *sBar, *sFile, *sLayer, *sLeft, *sEnd, *sThumb, *sNoThumb;
+lv_obj_t *sHot, *sBed, *sSpeed, *sFlow, *sZ, *sPct, *sBar, *sFile, *sLayer, *sHeight, *sSince, *sLeft, *sEnd, *sThumb, *sNoThumb;
 lv_obj_t *sHotArc, *sBedArc, *sClock, *sDate, *sNote, *sMsg, *sTool[MAX_TOOLS];
 uint8_t *thumbPx = nullptr;
 lv_image_dsc_t thumbImg = {};
@@ -570,8 +570,10 @@ void buildStatus() {
       lv_obj_set_style_bg_opa(sBar, LV_OPA_COVER, part);
     }
     lv_obj_set_style_bg_color(sBar, col(theme->ring), LV_PART_MAIN);
-    sLayer = label(c, "", &lv_font_montserrat_18, theme->dim, LV_ALIGN_TOP_LEFT, 18, 168, 388);
-    sNote = label(c, "", &lv_font_montserrat_16, theme->accent, LV_ALIGN_TOP_LEFT, 18, 198, 388);
+    sLayer = label(c, "", &lv_font_montserrat_18, theme->dim, LV_ALIGN_TOP_LEFT, 18, 162, 388);
+    sHeight = label(c, "", &lv_font_montserrat_18, theme->dim, LV_ALIGN_TOP_RIGHT, -18, 162);
+    sSince = label(c, "", &lv_font_montserrat_16, theme->dim, LV_ALIGN_TOP_LEFT, 18, 185, 388);
+    sNote = label(c, "", &lv_font_montserrat_16, theme->accent, LV_ALIGN_TOP_LEFT, 18, 206, 388);
 
     const int w = 129, y = 254, h = 76;
     auto x = [](int i) { return PAD + i * 139; };
@@ -649,17 +651,25 @@ void updateStatus() {
       setText(sLeft, "");
       setText(sEnd, "");
     }
+    d[0] = '\0';                        // gedruckte Hoehe, nach dem Druck die ganze
+    if (done && st.heightTotal > 0) snprintf(d, sizeof(d), "%.1f mm", st.heightTotal);
+    else if (!done && st.height >= 0 && st.heightTotal > 0) snprintf(d, sizeof(d), "%.1f / %.1f mm", st.height, st.heightTotal);
+    else if (!done && st.height >= 0) snprintf(d, sizeof(d), "%.1f mm", st.height);
+    const bool layers = !done && st.layerTotal > 0;
+    if (layers) snprintf(b, sizeof(b), "Schicht %d von %d", st.layer, st.layerTotal);
+    else snprintf(b, sizeof(b), "%s%s", d[0] ? "Hoehe " : "", d);
+    setText(sLayer, b);
+    setText(sHeight, layers ? d : "");
     if (done) b[0] = '\0';
     else {
       duration(c, sizeof(c), st.totalDuration);
-      if (st.layerTotal > 0) snprintf(b, sizeof(b), "Schicht %d von %d,  seit %s", st.layer, st.layerTotal, c);
-      else snprintf(b, sizeof(b), "Laeuft seit %s", c);
+      snprintf(b, sizeof(b), "Laeuft seit %s", c);
       if (st.tools.count > 1 && st.toolActive >= 0) {
         snprintf(d, sizeof(d), ",  T%d", st.toolActive);
         strlcat(b, d, sizeof(b));
       }
     }
-    setText(sLayer, b);
+    setText(sSince, b);
     snprintf(b, sizeof(b), "%d %%", (int)lroundf(st.speedFactor * 100));
     setText(sSpeed, b);
     snprintf(b, sizeof(b), "%d %%", (int)lroundf(st.extrudeFactor * 100));

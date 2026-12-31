@@ -8,7 +8,7 @@ wird nichts installiert. Gehäuse: [`klipper_tablet`](../../klipper_tablet).
 
 | Seite | Inhalt |
 |---|---|
-| Status | Druck mit Vorschaubild, Fortschritt, Restzeit, Schicht; Temperaturen, Tempo, Fluss und Z-Offset zum Antippen; Pause und Abbrechen. Ohne Druck: Temperaturen, Uhr, Werkzeuge, Vorheizen, Homing |
+| Status | Druck mit Vorschaubild, Fortschritt, Restzeit, Schicht und gedruckter Höhe; Temperaturen, Tempo, Fluss und Z-Offset zum Antippen; Pause und Abbrechen. Ohne Druck: Temperaturen, Uhr, Werkzeuge, Vorheizen, Homing |
 | Achsen | Homing, Bewegen in Schritten von 0,1 bis 50 mm, Z-Tilt, Quad Gantry Level |
 | Heizen | Hotend, Bett, Lüfter, Filament laden und entladen |
 | Dateien | neueste Druckdateien mit Vorschaubild, Start mit Rückfrage |

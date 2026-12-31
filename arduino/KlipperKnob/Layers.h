@@ -38,7 +38,7 @@ inline bool layersFrom(JsonObjectConst status, const LayerMeta &m, int &current,
     const bool started = (status["print_stats"]["print_duration"] | 0.0f) > 0;
     current = started ? (int)lroundf((z.as<float>() - m.first) / m.height) + 1 : 0;
   } else return false;
-  current = std::clamp(current, 0, total);
+  current = std::clamp(current, 1, total);   // der Slicer meldet erst Schicht 2, davor steht bei Klipper 0
   return true;
 }
 
