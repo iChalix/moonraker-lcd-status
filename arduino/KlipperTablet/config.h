@@ -53,8 +53,10 @@
 #define NET_DEBUG           0      // 1 = WLAN-Messwerte über USB, dazu Testbefehle (siehe .ino)
 #endif
 #define UI_PERIOD_MS        15     // so oft wird der Touch gelesen und Geändertes gezeichnet
-#define DRAW_ROWS           40     // Zeilen im Zeichenpuffer, je 1,6 KB interner Speicher
-#define LCD_PCLK_HZ         16000000   // Bildtakt, 16 MHz = 33 Bilder/s
+#define DRAW_ROWS           30     // Zeilen im Zeichenpuffer, je 1,6 KB interner Speicher
+// Bildtakt, 14 MHz = 29 Bilder/s. Am Gerät gemessen: Mit 16 MHz kommen die Bilddaten beim
+// Zeichnen manchmal zu spät, das Bild flackert dann.
+#define LCD_PCLK_HZ         14000000
 // Treiberstärke der Bildleitungen, 0 bis 3. Am Gerät gemessen: Vor allem der Takt stört
 // das WLAN. Takt 1 und Daten 0 antworten nach 8 ms, ab Takt 2 sind es über 130 ms mit
 // Aussetzern. Mit Takt 0 bleibt das Bild schwarz.

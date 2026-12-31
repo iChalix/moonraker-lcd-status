@@ -1047,7 +1047,15 @@ void updateMesh() {
 // ---------------------------------------------------------------
 Discovery disc;
 uint32_t discShown = 0;
-lv_obj_t *kScan;
+lv_obj_t *kScan, *kNone, *kCard[MAX_FOUND], *kState[MAX_FOUND], *kTemp[MAX_FOUND];
+uint32_t kOpened = 0;
+bool samePrinters(const Discovery &a, const Discovery &b) {
+  if (a.count != b.count) return false;
+  for (int i = 0; i < a.count; i++) {
+    if (strcmp(a.items[i].host, b.items[i].host) || strcmp(a.items[i].name, b.items[i].name)) return false;
+  }
+  return true;
+}
 const char *foundText(const FoundPrinter &p, char *b, size_t len, uint32_t &c) {
   c = theme->ok;
   switch (p.state) {
@@ -1063,33 +1071,52 @@ const char *foundText(const FoundPrinter &p, char *b, size_t len, uint32_t &c) {
     default: return "bereit";
   }
 }
+// Zustand und Temperaturen in den vorhandenen Kacheln nachführen
+void fillChooser() {
+  char b[48];
+  for (int i = 0; i < disc.count; i++) {
+    const FoundPrinter &p = disc.items[i];
+    uint32_t color;
+    const char *t = foundText(p, b, sizeof(b), color);
+    if (!lv_color_eq(lv_obj_get_style_border_color(kCard[i], LV_PART_MAIN), col(color))) lv_obj_set_style_border_color(kCard[i], col(color), 0);
+    setText(kState[i], t);
+    setColor(kState[i], color);
+    b[0] = '\0';
+    if (p.hotend >= 0 && p.bed >= 0) snprintf(b, sizeof(b), "%d / %d C", p.hotend, p.bed);
+    setText(kTemp[i], b);
+  }
+}
 void buildChooser() {
   moonrakerDiscovery(disc);
   discShown = disc.seq;
-  char b[48];
   for (int i = 0; i < disc.count; i++) {
     const FoundPrinter &p = disc.items[i];
     lv_obj_t *c = card(body, PAD + i % 4 * 196, PAD + i / 4 * 166, 186, 156);
     clickable(c, Act::Pick, i);
-    uint32_t color;
-    const char *t = foundText(p, b, sizeof(b), color);
-    lv_obj_set_style_border_color(c, col(color), 0);
+    kCard[i] = c;
     label(c, p.name, &lv_font_montserrat_20, theme->text, LV_ALIGN_TOP_MID, 0, 18, 170);
-    label(c, t, &lv_font_montserrat_18, color, LV_ALIGN_TOP_MID, 0, 50, 170);
-    if (p.hotend >= 0 && p.bed >= 0) {
-      snprintf(b, sizeof(b), "%d / %d C", p.hotend, p.bed);
-      label(c, b, &lv_font_montserrat_16, theme->dim, LV_ALIGN_TOP_MID, 0, 84, 170);
-    }
+    kState[i] = label(c, "", &lv_font_montserrat_18, theme->dim, LV_ALIGN_TOP_MID, 0, 50, 170);
+    kTemp[i] = label(c, "", &lv_font_montserrat_16, theme->dim, LV_ALIGN_TOP_MID, 0, 84, 170);
     label(c, p.host, &lv_font_montserrat_14, theme->dim, LV_ALIGN_TOP_MID, 0, 118, 170);
   }
-  if (!disc.count) label(body, disc.scanning ? "Suche Drucker im Netz ..." : "Kein Drucker gefunden", &lv_font_montserrat_24, theme->dim, LV_ALIGN_TOP_MID, 0, 140, 600);
+  fillChooser();
+  kNone = nullptr;
+  if (!disc.count) kNone = label(body, "", &lv_font_montserrat_24, theme->dim, LV_ALIGN_TOP_MID, 0, 140, 600);
   kScan = button(body, "", PAD, 350, 250, 66, Act::Rescan, 0, theme->accent);
   button(body, LV_SYMBOL_WIFI "  WLAN", 274, 350, 250, 66, Act::WifiSetup);
   if (st.hostSet) button(body, LV_SYMBOL_LEFT "  Zurueck", 536, 350, 252, 66, Act::Go, (int)Page::Status);
 }
 void updateChooser() {
-  moonrakerDiscovery(disc);
-  if (disc.seq != discShown) rebuild = true;
+  static Discovery now;
+  moonrakerDiscovery(now);
+  if (!samePrinters(now, disc)) rebuild = true;   // die Kacheln zeigen bis dahin noch die alte Liste
+  else {
+    disc = now;
+    if (disc.seq != discShown) fillChooser();
+    discShown = disc.seq;
+  }
+  // Direkt nach dem Öffnen hat die Suche noch nicht begonnen
+  if (kNone) setText(kNone, now.scanning || millis() - kOpened < 3000 ? "Suche Drucker im Netz ..." : "Kein Drucker gefunden");
   char b[32];
   if (disc.scanning) snprintf(b, sizeof(b), "Suche ... %d %%", disc.scanProgress);
   else strlcpy(b, LV_SYMBOL_REFRESH "  Neu suchen", sizeof(b));
@@ -1134,6 +1161,9 @@ void go(Page p) {
 uint32_t pageKey() {
   uint32_t k = (uint32_t)page;
   auto add = [&](uint32_t v) { k = k * 131 + v; };
+  // Diese Seiten hängen nicht vom Zustand des Druckers ab
+  if (page == Page::Chooser) return 1 + st.hostSet;
+  if (waitSince && page == Page::Status) return 3;
   add(online());
   add(waitSince != 0);
   add((uint32_t)st.klippy);
@@ -1316,6 +1346,7 @@ void run(Act a, int arg) {
       if (st.setupMode || page == Page::Chooser) return;
       if (!st.wifiOk) return toast("Erst mit dem WLAN verbinden", theme->warn);
       if (!mrChooser(false)) return sent(false);
+      kOpened = millis();
       go(Page::Chooser);
       return;
     case Act::Rescan: if (!mrChooser(true)) sent(false); return;

@@ -51,7 +51,7 @@ inline bool boardPanelBegin() {
   c.num_fbs = 1;
   // Zwischenpuffer im internen Speicher, sonst verrutscht das Bild, sobald WLAN
   // und Zeichnen gleichzeitig auf das PSRAM zugreifen.
-  c.bounce_buffer_size_px = SCREEN_W * 10;
+  c.bounce_buffer_size_px = SCREEN_W * 15;
   c.dma_burst_size = 64;
   c.hsync_gpio_num = LCD_HSYNC;
   c.vsync_gpio_num = LCD_VSYNC;
