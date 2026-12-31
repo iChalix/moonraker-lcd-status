@@ -9,6 +9,11 @@ namespace {
 
 constexpr size_t MAX_JPEG = 512 * 1024;
 constexpr int MAX_PIXELS = 1280 * 960;
+#ifdef CAMERA_W
+constexpr int FRAME_PIXELS = CAMERA_W * CAMERA_H;
+#else
+constexpr int FRAME_PIXELS = CAM_SIZE * CAM_SIZE;
+#endif
 
 SemaphoreHandle_t mutex = nullptr;
 TaskHandle_t task = nullptr;
@@ -153,7 +158,12 @@ void cameraTask(void *) {
       zoom = wantedZoom;
       back = 1 - front;
     }
+#ifdef CAMERA_W
+    (void)zoom;
+    if (ok) cameraFit((const uint16_t *)pixels, w, h, frames[back], CAMERA_W, CAMERA_H, cfg);
+#else
     if (ok) cameraDraw((const uint16_t *)pixels, w, h, frames[back], cfg, zoom);
+#endif
     {
       Lock l;
       if (mine != session || !active) continue;  // inzwischen geschlossen
@@ -170,7 +180,7 @@ bool prepare() {
   if (task) return true;
   if (!mutex) mutex = xSemaphoreCreateMutex();
   for (uint16_t *&f : frames) {
-    if (!f) f = (uint16_t *)heap_caps_calloc(CAM_SIZE * CAM_SIZE, 2, MALLOC_CAP_SPIRAM);
+    if (!f) f = (uint16_t *)heap_caps_malloc(FRAME_PIXELS * 2, MALLOC_CAP_SPIRAM);
   }
   if (!jpeg) jpeg = (uint8_t *)heap_caps_malloc(MAX_JPEG, MALLOC_CAP_SPIRAM);
   if (!mutex || !frames[0] || !frames[1] || !jpeg) return false;

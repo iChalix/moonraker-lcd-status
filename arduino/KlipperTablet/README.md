@@ -34,7 +34,19 @@ An einer Powerbank: Im Schlafmodus fließt so wenig Strom, dass viele nach etwa 
 abschalten. Geweckt wird dann mit dem Knopf der Powerbank. Kurze Stromstöße von 2 s alle
 10 s (beide Kerne und Funkteil) haben im Versuch nicht gereicht, um sie wach zu halten.
 
-Eine Kameraansicht gibt es hier noch nicht.
+## Kamera
+
+Ist in Moonraker eine Webcam eingetragen, erscheint auf der Statusseite der Knopf
+„Kamera“, auch während eines Drucks. Er zeigt das ganze Bild, beim Druck mit dem
+Fortschritt. Antippen schließt die Ansicht, nach einer Minute ohne Berührung schließt sie
+sich selbst (`CAMERA_TIMEOUT_MS`). Geladen wird nur, solange sie offen ist. Not-Aus bleibt
+erreichbar.
+
+Es sind Einzelbilder, kein flüssiges Video: gemessen gut 3 Bilder pro Sekunde bei 640×480
+und 1 Bild pro Sekunde bei 1280×720. Voraussetzungen und Grenzen sind dieselben wie
+beim [KlipperKnob](../KlipperKnob/README.md): eine Adresse für Einzelbilder
+(`snapshot_url`) per `http`, JPEG bis 1280×960. Bisher nur mit nachgestellter Webcam
+geprüft.
 
 ## Bauen und aufspielen
 

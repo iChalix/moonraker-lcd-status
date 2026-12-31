@@ -49,6 +49,12 @@
 #define SLEEP_MINUTES       5      // Startwert: Bild aus nach so vielen Minuten, 0 = nie
 #define TOUCH_DEBUG         0      // 1 = Berührungen über USB ausgeben
 
+// Kamera: Bild im Bereich neben den Seitenknöpfen
+#define CAMERA_W            708
+#define CAMERA_H            428
+#define CAMERA_TIMEOUT_MS   60000  // ohne Berührung schließen
+#define CAMERA_INTERVAL_MS  200    // mindestens so lange zwischen zwei Kamerabildern
+
 #ifndef NET_DEBUG
 #define NET_DEBUG           0      // 1 = WLAN-Messwerte über USB, dazu Testbefehle (siehe .ino)
 #endif

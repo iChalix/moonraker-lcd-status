@@ -6,6 +6,7 @@
 // der Inhalt. Jede Seite hat build...() für den Aufbau und update...() für die Werte.
 // Ändert sich, was eine Seite zeigen muss (pageKey), wird sie neu aufgebaut.
 
+#include "Camera.h"
 #include "Ui.h"
 #include "config.h"
 #include "Themes.h"
@@ -25,7 +26,7 @@ constexpr int BODY_W = 800 - NAV_W, BODY_H = 480 - TOP_H;
 constexpr uint32_t LOST_MS = 5000;            // so lange darf Moonraker schweigen
 constexpr uint32_t TOOL_CHANGE_MS = 180000;   // mit Homing dauert es am längsten
 
-enum class Page : uint8_t { Status, Move, Heat, Files, More, Mesh, Chooser, Setup };
+enum class Page : uint8_t { Status, Move, Heat, Files, More, Mesh, Chooser, Setup, Camera };
 
 enum class Act : uint8_t {
   None, Go, Chooser, Rescan, Pick, WifiSetup, WifiLeave,
@@ -611,12 +612,15 @@ void buildStatus() {
     sSpeed = tile(body, "Tempo", x(2), y, w, h, Act::Speed);
     sFlow = tile(body, "Fluss", x(3), y, w, h, Act::Flow);
     sZ = tile(body, "Z-Offset", x(4), y, w, h, Act::ZOffset);
-    if (st.print == PrintState::Printing) button(body, LV_SYMBOL_PAUSE "  Pause", PAD, 342, 337, 74, Act::Pause, 0, theme->warn, &lv_font_montserrat_22);
-    if (st.print == PrintState::Paused) button(body, LV_SYMBOL_PLAY "  Fortsetzen", PAD, 342, 337, 74, Act::Resume, 0, theme->ok, &lv_font_montserrat_22);
-    if (active()) button(body, LV_SYMBOL_STOP "  Abbrechen", 359, 342, 337, 74, Act::Cancel, 0, theme->err, &lv_font_montserrat_22);
+    const bool cam = st.camera.url[0];         // mit Webcam drei statt zwei Knöpfe
+    const int bw = cam ? 221 : 337, bx = PAD + 684 - bw;
+    if (cam) button(body, LV_SYMBOL_VIDEO "  Kamera", PAD + 231, 342, bw, 74, Act::Go, (int)Page::Camera, theme->accent, &lv_font_montserrat_22);
+    if (st.print == PrintState::Printing) button(body, LV_SYMBOL_PAUSE "  Pause", PAD, 342, bw, 74, Act::Pause, 0, theme->warn, &lv_font_montserrat_22);
+    if (st.print == PrintState::Paused) button(body, LV_SYMBOL_PLAY "  Fortsetzen", PAD, 342, bw, 74, Act::Resume, 0, theme->ok, &lv_font_montserrat_22);
+    if (active()) button(body, LV_SYMBOL_STOP "  Abbrechen", bx, 342, bw, 74, Act::Cancel, 0, theme->err, &lv_font_montserrat_22);
     else {
-      button(body, LV_SYMBOL_DIRECTORY "  Naechster Druck", PAD, 342, 337, 74, Act::Go, (int)Page::Files, theme->accent, &lv_font_montserrat_22);
-      button(body, "Abkuehlen", 359, 342, 337, 74, Act::Cooldown, 0, 0, &lv_font_montserrat_22);
+      button(body, cam ? LV_SYMBOL_DIRECTORY "  Dateien" : LV_SYMBOL_DIRECTORY "  Naechster Druck", PAD, 342, bw, 74, Act::Go, (int)Page::Files, theme->accent, &lv_font_montserrat_22);
+      button(body, "Abkuehlen", bx, 342, bw, 74, Act::Cooldown, 0, 0, &lv_font_montserrat_22);
     }
     return;
   }
@@ -632,11 +636,15 @@ void buildStatus() {
   const int y = tools ? 342 : 254, h = tools ? 74 : 162;
   char b[40];
   snprintf(b, sizeof(b), "PLA\n%d / %d C", PREHEAT_PLA_HOTEND, PREHEAT_PLA_BED);
-  button(body, b, PAD, y, 163, h, Act::Preheat, 0);
+  const bool cam = st.camera.url[0];           // mit Webcam fünf statt vier Knöpfe
+  const int bw = cam ? 129 : 163;
+  auto x = [&](int i) { return cam ? PAD + i * 139 : PAD + i * 174 - (i == 3); };
+  button(body, b, x(0), y, bw, h, Act::Preheat, 0);
   snprintf(b, sizeof(b), "PETG\n%d / %d C", PREHEAT_PETG_HOTEND, PREHEAT_PETG_BED);
-  button(body, b, 186, y, 163, h, Act::Preheat, 1);
-  button(body, "Abkuehlen", 359, y, 163, h, Act::Cooldown);
-  button(body, LV_SYMBOL_HOME "  Homing", 533, y, 163, h, Act::Home, 0);
+  button(body, b, x(1), y, bw, h, Act::Preheat, 1);
+  button(body, "Abkuehlen", x(2), y, bw, h, Act::Cooldown);
+  button(body, LV_SYMBOL_HOME "  Homing", x(3), y, bw, h, Act::Home, 0);
+  if (cam) button(body, LV_SYMBOL_VIDEO "\nKamera", x(4), y, bw, h, Act::Go, (int)Page::Camera, theme->accent);
 }
 
 void updateStatus() {
@@ -1124,6 +1132,77 @@ void updateChooser() {
 }
 
 // ---------------------------------------------------------------
+// Kamera: nur auf Wunsch, geladen wird nur, solange sie offen ist
+// ---------------------------------------------------------------
+lv_obj_t *cImg, *cInfo, *cPct;
+lv_image_dsc_t cameraImg = {};
+bool cameraOn = false, cameraSeen = false;
+uint32_t cameraAt = 0;                       // letztes Bild
+char cameraShown[sizeof(CameraConfig::url)] = "";
+
+void buildCamera() {
+  lv_obj_t *c = box(body, 0, 0, CAMERA_W, CAMERA_H, 0x000000, 0);
+  lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(c, onClick, LV_EVENT_CLICKED, (void *)(uintptr_t)((uint32_t)Act::Go << 16 | (uint32_t)Page::Status));
+  cImg = lv_image_create(c);
+  setHidden(cImg, true);
+  cInfo = wrapped(c, "Lade Kamerabild ...", &lv_font_montserrat_20, 0xFFFFFF, LV_ALIGN_CENTER, 0, 0, 560);
+  cPct = label(c, "", &lv_font_montserrat_20, 0xFFFFFF, LV_ALIGN_BOTTOM_MID, 0, -10);
+  lv_obj_set_style_bg_color(cPct, col(0x000000), 0);
+  lv_obj_set_style_bg_opa(cPct, LV_OPA_60, 0);
+  lv_obj_set_style_radius(cPct, 8, 0);
+  lv_obj_set_style_pad_hor(cPct, 12, 0);
+  lv_obj_set_style_pad_ver(cPct, 4, 0);
+  strlcpy(cameraShown, st.camera.url, sizeof(cameraShown));
+  cameraSeen = false;
+  cameraAt = millis();
+  cameraOn = true;
+  cameraOpen(st.camera, 0);
+}
+void updateCamera() {
+  if (strcmp(cameraShown, st.camera.url)) {   // anderer Drucker oder Kamera ausgetragen
+    if (!st.camera.url[0]) page = Page::Status;
+    rebuild = true;
+    return;
+  }
+  const bool ok = cameraSeen && millis() - cameraAt < 5000;
+  setHidden(cImg, !ok);
+  setHidden(cInfo, ok);
+  if (!ok) {
+    char b[64], e[48];
+    cameraError(e, sizeof(e));
+    snprintf(b, sizeof(b), "%s", e[0] ? e : "Lade Kamerabild ...");
+    setText(cInfo, b);
+  }
+  char p[16] = "";
+  if (active()) snprintf(p, sizeof(p), "%d %%", (int)lroundf(st.progress * 100));
+  setText(cPct, p);
+  setHidden(cPct, !p[0]);
+}
+void cameraLoop() {
+  if (!cameraOn) return;
+  if (page == Page::Camera && (asleep || millis() - lastTouchAt > CAMERA_TIMEOUT_MS)) {
+    page = Page::Status;
+    rebuild = true;
+  }
+  if (page != Page::Camera) {
+    cameraOn = false;
+    cameraClose();
+    return;
+  }
+  const uint16_t *px = rebuild ? nullptr : cameraFrame();
+  if (!px) return;
+  lv_image_cache_drop(&cameraImg);
+  imageDsc(cameraImg, px, CAMERA_W, CAMERA_H, false);
+  lv_image_set_src(cImg, &cameraImg);
+  lv_obj_invalidate(cImg);
+  setHidden(cImg, false);
+  setHidden(cInfo, true);
+  cameraSeen = true;
+  cameraAt = millis();
+}
+
+// ---------------------------------------------------------------
 // WLAN-Einrichtung
 // ---------------------------------------------------------------
 void buildSetup() {
@@ -1163,6 +1242,7 @@ uint32_t pageKey() {
   auto add = [&](uint32_t v) { k = k * 131 + v; };
   // Diese Seiten hängen nicht vom Zustand des Druckers ab
   if (page == Page::Chooser) return 1 + st.hostSet;
+  if (page == Page::Camera) return 4;
   if (waitSince && page == Page::Status) return 3;
   add(online());
   add(waitSince != 0);
@@ -1174,6 +1254,7 @@ uint32_t pageKey() {
   add(st.fanCount);
   add(st.hasZTilt | st.hasQgl << 1 | st.hasBedMesh << 2 | st.tools.park << 3);
   add(st.meshProfile[0] != 0);
+  add(st.camera.url[0] != 0);
   add(st.hostSet | st.setupMode << 1);
   return k;
 }
@@ -1186,7 +1267,7 @@ void buildPage() {
   setHidden(lv_obj_get_parent(navBtn[0]), wide);
   lv_obj_set_pos(body, wide ? 0 : NAV_W, TOP_H);
   lv_obj_set_width(body, wide ? 800 : BODY_W);
-  for (int i = 0; i < 5; i++) mark(navBtn[i], (int)page == i || (page == Page::Mesh && i == (int)Page::More));
+  for (int i = 0; i < 5; i++) mark(navBtn[i], (int)page == i || (page == Page::Mesh && i == (int)Page::More) || (page == Page::Camera && i == (int)Page::Status));
   switch (page) {
     case Page::Status: buildStatus(); break;
     case Page::Move: buildMove(); break;
@@ -1196,6 +1277,7 @@ void buildPage() {
     case Page::Mesh: buildMesh(); break;
     case Page::Chooser: buildChooser(); break;
     case Page::Setup: buildSetup(); break;
+    case Page::Camera: buildCamera(); break;
   }
   shownKey = pageKey();
   rebuild = false;
@@ -1209,6 +1291,7 @@ void updatePage() {
     case Page::More: updateMore(); break;
     case Page::Mesh: updateMesh(); break;
     case Page::Chooser: updateChooser(); break;
+    case Page::Camera: updateCamera(); break;
     default: break;
   }
 }
@@ -1673,6 +1756,7 @@ void uiUpdate(const PrinterStatus &status) {
 
 void uiLoop() {
   const uint32_t now = millis();
+  cameraLoop();
   static uint32_t colorsAt = 0;
   if (colorsDirty && now - colorsAt > 200) {
     colorsDirty = false;
