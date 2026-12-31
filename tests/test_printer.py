@@ -88,6 +88,18 @@ class JobTest(unittest.TestCase):
                                 "gcode_move": {"gcode_position": [0, 0, 4.0, 0]}})
         self.assertEqual(printer.layers, (20, 200))
 
+    def test_first_layer_is_one(self):
+        printer = printing_printer()
+        for info, z, layer in (({"total_layer": 200, "current_layer": 0}, 0.2, 1),
+                               ({"total_layer": 200, "current_layer": 2}, 0.4, 2),
+                               ({"total_layer": None, "current_layer": None}, 0.0, 1),
+                               ({"total_layer": None, "current_layer": None}, 0.4, 2)):
+            printer.update_objects({"print_stats": {"info": info}, "gcode_move": {"gcode_position": [0, 0, z, 0]}})
+            self.assertEqual(printer.layers, (layer, 200))
+        printer.update_objects({"print_stats": {"info": {"total_layer": None, "current_layer": None}, "print_duration": 0},
+                                "gcode_move": {"gcode_position": [0, 0, 5.0, 0]}})
+        self.assertEqual(printer.layers, (1, 200))
+
     def test_layers_unknown(self):
         self.assertIsNone(make_printer().layers)
 

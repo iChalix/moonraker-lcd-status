@@ -509,11 +509,12 @@ class Printer:
             if z is None:
                 return None
             current = round((z - first) / height) + 1
-            current = max(0, current) if self.elapsed > 0 else 0
+            current = current if self.elapsed > 0 else 1
         if current is None or total is None:
             return None
         total = int(number(total))
-        return (min(int(number(current)), total), total) if total > 0 else None
+        # der Slicer meldet erst Schicht 2, davor steht bei Klipper 0
+        return (min(max(int(number(current)), 1), total), total) if total > 0 else None
 
     @property
     def z(self):

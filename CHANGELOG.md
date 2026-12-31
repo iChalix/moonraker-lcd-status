@@ -37,6 +37,11 @@ Release einen datierten Abschnitt.
   Leuchtfenstern für zweifarbigen Druck, in `cad/knob_reaktor`. Der Halter hat einen Anschlag, damit das Display
   nur in einer Lage passt.
 
+### Behoben
+
+* In der ersten Schicht stand „Schicht 0“, weil der Slicer die Schicht erst ab der
+  zweiten meldet. Jetzt beginnt die Zählung bei 1.
+
 ## [1.19.0] - 2026-12-11
 
 ### Neu
