@@ -11,6 +11,7 @@ bool uiTouch(bool down);
 bool uiWantsSleep();                     // ausgeschaltet, oder Bild aus und Drucker ruht: Schlafmodus
 int uiTheme();
 const char *uiPrinterName();
+void uiBench();                          // nur NET_DEBUG: Seiten zeichnen, Zeiten über USB
 int uiLedLevel();                       // Statuslicht in Prozent, 0 = aus
 
 // In KlipperTablet.ino umgesetzt

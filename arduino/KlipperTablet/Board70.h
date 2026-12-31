@@ -142,11 +142,20 @@ inline void boardBegin() {
   ledcAttach(BACKLIGHT_PIN, 1000, 8);
   boardBacklight(0);                     // erst einschalten, wenn etwas zu sehen ist
   boardTouchBegin();
-  if (!boardPanelBegin()) Serial.println("Display: kein Bildspeicher, PSRAM auf OPI stellen");
+  // Das ständige Nachladen des Bildes läuft auf dem Kern, der das Display einrichtet.
+  // Auf Kern 0 bremst es das Zeichnen in loop() nicht.
+  static volatile bool ready = false;
+  xTaskCreatePinnedToCore([](void *) {
+    boardPanelBegin();
+    ready = true;
+    vTaskDelete(nullptr);
+  }, "panel", 8192, nullptr, 5, nullptr, 0);
+  while (!ready) delay(1);
+  if (!boardFb) Serial.println("Display: kein Bildspeicher, PSRAM auf OPI stellen");
 
   lv_init();
   lv_tick_set_cb(millis);
-  size_t bytes = SCREEN_W * 24 * 2;
+  size_t bytes = SCREEN_W * DRAW_ROWS * 2;
   uint8_t *buf = (uint8_t *)heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (!buf) buf = (uint8_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
   lv_display_t *d = lv_display_create(SCREEN_W, SCREEN_H);
@@ -162,9 +171,11 @@ inline void boardBegin() {
     }
     lv_display_flush_ready(disp);
   });
+  lv_timer_set_period(lv_display_get_refr_timer(d), UI_PERIOD_MS);
 
   lv_indev_t *in = lv_indev_create();
   lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+  lv_timer_set_period(lv_indev_get_read_timer(in), UI_PERIOD_MS);
   lv_indev_set_read_cb(in, [](lv_indev_t *, lv_indev_data_t *data) {
     boardTouchPoll();
     data->point.x = boardTouchX;

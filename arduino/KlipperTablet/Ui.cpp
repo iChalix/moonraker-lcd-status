@@ -202,6 +202,17 @@ void sent(bool ok, const char *msg = "Gesendet", uint32_t color = 0) {
 // ---------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------
+uint32_t waitSince = 0;                       // Drucker gewechselt, seine Daten fehlen noch
+// Nichts mehr vom vorherigen Drucker zeigen
+void forget(PrinterStatus &s) {
+  s.apiOk = false;
+  s.klippy = KlippyState::Offline;
+  s.print = PrintState::Unknown;
+  s.thumbSeq = 0;
+  s.hostSet = true;
+  strlcpy(s.host, printerHost, sizeof(s.host));
+}
+
 bool online() { return st.hostSet && st.apiOk; }
 bool ready() { return online() && st.klippy == KlippyState::Ready; }
 bool active() { return ready() && (st.print == PrintState::Printing || st.print == PrintState::Paused); }
@@ -484,6 +495,7 @@ lv_obj_t *sHotArc, *sBedArc, *sClock, *sDate, *sNote, *sMsg, *sTool[MAX_TOOLS];
 uint8_t *thumbPx = nullptr;
 lv_image_dsc_t thumbImg = {};
 uint32_t thumbSeq = 0;
+uint32_t thumbReady = 0, thumbBack = 0;   // fertiges Bild in thumbPx und die Farbe dahinter
 
 void imageDsc(lv_image_dsc_t &d, const void *px, int w, int h, bool alpha) {
   d.header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -493,6 +505,17 @@ void imageDsc(lv_image_dsc_t &d, const void *px, int w, int h, bool alpha) {
   d.header.stride = w * (alpha ? 4 : 2);
   d.data_size = d.header.stride * h;
   d.data = (const uint8_t *)px;
+}
+
+// ARGB8888 fest mit der Hintergrundfarbe verrechnen, das Ergebnis (RGB565) steht im
+// selben Speicher. Ohne Transparenz zeichnet LVGL das Bild viel schneller.
+void flatten(uint8_t *px, int n, uint32_t back) {
+  uint16_t *out = (uint16_t *)px;
+  const int br = back >> 16 & 255, bg = back >> 8 & 255, bb = back & 255;
+  for (int i = 0; i < n; i++, px += 4) {
+    const int a = px[3], b = (px[0] * a + bb * (255 - a)) / 255, g = (px[1] * a + bg * (255 - a)) / 255, r = (px[2] * a + br * (255 - a)) / 255;
+    out[i] = (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
+  }
 }
 
 lv_obj_t *gauge(int x, const char *title, Act a, lv_obj_t *&value) {
@@ -534,6 +557,12 @@ void toolRow(int y, int h) {
 }
 
 void buildStatus() {
+  if (waitSince) {
+    lv_obj_t *c = card(body, PAD, PAD, BODY_W - 2 * PAD, BODY_H - 2 * PAD);
+    label(c, LV_SYMBOL_REFRESH, &lv_font_montserrat_48, theme->accent, LV_ALIGN_CENTER, 0, -50);
+    sMsg = wrapped(c, "", &lv_font_montserrat_20, theme->text, LV_ALIGN_CENTER, 0, 30, 620);
+    return;
+  }
   if (!online() || !ready()) {   // Störung: Meldung und was jetzt hilft
     lv_obj_t *c = card(body, PAD, PAD, BODY_W - 2 * PAD, 300);
     label(c, LV_SYMBOL_WARNING, &lv_font_montserrat_48, theme->warn, LV_ALIGN_TOP_MID, 0, 28);
@@ -613,7 +642,8 @@ void buildStatus() {
 void updateStatus() {
   char b[128], c[16], d[40];
   if (!online() || !ready()) {
-    if (!st.wifiOk) {
+    if (waitSince) snprintf(b, sizeof(b), "Verbinde mit %s ...", printerName);
+    else if (!st.wifiOk) {
       if (st.ssid[0]) snprintf(b, sizeof(b), "Verbinde mit WLAN %s ...", st.ssid);
       else strlcpy(b, "Kein WLAN eingerichtet", sizeof(b));
     } else if (!st.hostSet) strlcpy(b, "Noch kein Drucker gewaehlt", sizeof(b));
@@ -679,10 +709,16 @@ void updateStatus() {
     if (st.thumbSeq != thumbSeq) {
       int w = 0, h = 0;
       if (!thumbPx) thumbPx = (uint8_t *)heap_caps_malloc(THUMB_W * THUMB_H * 4, MALLOC_CAP_SPIRAM);
-      const bool ok = thumbPx && st.thumbSeq && moonrakerThumb(thumbPx, w, h);
-      if (ok) {
+      bool ok = thumbPx && st.thumbSeq && thumbReady == st.thumbSeq && thumbBack == theme->node;
+      if (!ok && thumbPx && st.thumbSeq && moonrakerThumb(thumbPx, w, h)) {
+        flatten(thumbPx, w * h, theme->node);
         lv_image_cache_drop(&thumbImg);
-        imageDsc(thumbImg, thumbPx, w, h, true);
+        imageDsc(thumbImg, thumbPx, w, h, false);
+        thumbReady = st.thumbSeq;
+        thumbBack = theme->node;
+        ok = true;
+      }
+      if (ok) {
         lv_image_set_src(sThumb, &thumbImg);
         lv_obj_center(sThumb);
         lv_obj_invalidate(sThumb);
@@ -1099,6 +1135,7 @@ uint32_t pageKey() {
   uint32_t k = (uint32_t)page;
   auto add = [&](uint32_t v) { k = k * 131 + v; };
   add(online());
+  add(waitSince != 0);
   add((uint32_t)st.klippy);
   add(active() ? 1 : 0);
   add((uint32_t)st.print);
@@ -1294,6 +1331,8 @@ void run(Act a, int arg) {
       prefs.putString("nhost", printerHost);
       toolBusy = false;
       lostSince = 0;
+      waitSince = pickedAt;
+      forget(st);
       page = Page::Status;
       rebuild = true;
       return;
@@ -1542,6 +1581,9 @@ void uiUpdate(const PrinterStatus &status) {
   const bool wasOnline = online();
   const PrintState before = st.print;
   PrinterStatus next = status;
+  // Der Netzwerk-Task meldet kurz noch den alten Drucker und lädt dann den neuen
+  if (waitSince && ((next.complete && !strcmp(next.host, printerHost)) || millis() - waitSince > 5000)) waitSince = 0;
+  if (waitSince) forget(next);
   // Kurze Aussetzer nicht zeigen, sonst springt die Seite hin und her
   if (!first && next.wifiOk && next.hostSet && !next.apiOk && wasOnline && !strcmp(next.host, st.host)) {
     if (!lostSince) lostSince = millis() ? millis() : 1;
@@ -1622,3 +1664,33 @@ void uiLoop() {
     boardSetBrightness(0);
   }
 }
+
+#if NET_DEBUG
+// Jede Seite dreimal zeichnen: Aufbau der Objekte und Ausgabe in Millisekunden
+void uiBench() {
+  const Page was = page;
+  float all = 0;
+  for (const Page p : {Page::Status, Page::Move, Page::Heat, Page::Files, Page::More}) {
+    float make = 0, draw = 0;
+    for (int i = 0; i < 3; i++) {
+      page = p;
+      const uint32_t a = micros();
+      buildPage();
+      updatePage();
+      updateTop();
+      const uint32_t b = micros();
+      lv_refr_now(nullptr);
+      make += (b - a) / 3000.0f;
+      draw += (micros() - b) / 3000.0f;
+    }
+    all += make + draw;
+    Serial.printf("  Seite %d: Aufbau %.1f, Zeichnen %.1f ms\n", (int)p, make, draw);
+  }
+  lv_obj_invalidate(lv_screen_active());
+  const uint32_t a = micros();
+  lv_refr_now(nullptr);
+  Serial.printf("  ganzes Bild %.1f ms, Seitenwechsel im Mittel %.1f ms\n", (micros() - a) / 1000.0f, all / 5);
+  page = was;
+  rebuild = true;
+}
+#endif

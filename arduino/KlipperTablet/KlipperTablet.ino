@@ -57,7 +57,7 @@ static void lightLoop(const PrinterStatus &st, bool off = false) {
 
 #if NET_DEBUG
 // Testbefehle, je eine Zeile: p16 = Bildtakt in MHz, d20 = Treiberstärke Takt 2, Daten 0,
-// b0..b100 = Beleuchtung, t8..t78 = Sendeleistung in 0,25 dBm, s1/s0 = Bildausgabe aus/an
+// m = Zeichnen messen, b0..b100 = Beleuchtung, t8..t78 = Sendeleistung in 0,25 dBm, s1/s0 = Bildausgabe aus/an
 static void debugLoop() {
   static uint32_t at = 0;
   if (Serial.available()) {
@@ -72,6 +72,7 @@ static void debugLoop() {
       case 's': for (int pin : LCD_DATA) gpio_set_direction((gpio_num_t)pin, v ? GPIO_MODE_INPUT : GPIO_MODE_OUTPUT); break;
       case 'c': mrChooser(v); break;                         // c0 = Auswahl, c1 = neu suchen
       case 'r': { const PrinterStatus s = moonrakerStatus(); mrSelectPrinter(s.host, s.port); break; }   // zurück
+      case 'm': uiBench(); break;
       case 'z': lightLoop(moonrakerStatus(), true); boardSleep(); break;
       default: break;
     }
