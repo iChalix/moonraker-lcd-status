@@ -546,6 +546,8 @@ lv_obj_t *makeGauge(lv_obj_t *parent, int from, bool reverse, uint32_t color) {
   return a;
 }
 
+constexpr int LAYER_W = 410;   // breiter passt es nicht in den Ring
+
 void buildStatus() {
   scrStatus = makeScreen();
   sRing = makeRing(scrStatus, 464, theme->ringWidth, COL_ACCENT);
@@ -557,7 +559,7 @@ void buildStatus() {
   setHidden(sThumb, true);
   sFile = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -32, 330, COL_DIM);
   lv_label_set_long_mode(sFile, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  sLayer = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -20, 330);
+  sLayer = makeLabel(scrStatus, &lv_font_montserrat_20, 0, -20, LAYER_W);
   setHidden(sLayer, true);
   sTime = makeLabel(scrStatus, &lv_font_montserrat_22, 0, 8, 330);
 
@@ -809,10 +811,27 @@ void renderStatus() {
   }
   setText(sTime, buf);
 
-  // Ist die Schicht bekannt, rücken die Zeilen darüber zusammen
-  const bool layers = ready && st.layerTotal > 0 && (st.print == PrintState::Printing || st.print == PrintState::Paused);
+  // Schicht und gedruckte Höhe. Ist etwas davon bekannt, rücken die Zeilen darüber zusammen
+  const bool running = ready && (st.print == PrintState::Printing || st.print == PrintState::Paused);
+  buf[0] = '\0';
+  if (running && st.layerTotal > 0) snprintf(buf, sizeof(buf), "Schicht %d / %d", st.layer, st.layerTotal);
+  char height[32] = "";
+  if (running && st.height >= 0) {
+    if (st.heightTotal > 0) snprintf(height, sizeof(height), "%.1f / %.1f mm", st.height, st.heightTotal);
+    else snprintf(height, sizeof(height), "%.1f mm", st.height);
+  } else if (ready && st.print == PrintState::Complete && st.heightTotal > 0) {
+    snprintf(height, sizeof(height), "%.1f mm", st.heightTotal);
+  }
+  if (height[0]) {
+    strlcat(buf, buf[0] ? "    " : "Hoehe ", sizeof(buf));
+    strlcat(buf, height, sizeof(buf));
+  }
+  const bool layers = buf[0] != '\0';
   if (layers) {
-    snprintf(buf, sizeof(buf), "Schicht %d / %d", st.layer, st.layerTotal);
+    lv_point_t size;
+    lv_text_get_size(&size, buf, &lv_font_montserrat_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_font_t *font = size.x <= LAYER_W ? &lv_font_montserrat_20 : &lv_font_montserrat_18;
+    if (lv_obj_get_style_text_font(sLayer, LV_PART_MAIN) != font) lv_obj_set_style_text_font(sLayer, font, 0);
     setText(sLayer, buf);
   }
   setHidden(sLayer, !layers);

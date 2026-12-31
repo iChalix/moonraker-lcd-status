@@ -5,7 +5,7 @@ Drehknopf-Bedienung für 3D-Drucker mit Klipper und Moonraker, auf dem Elecrow C
 ## Was es kann
 
 **Statusanzeige**
-- Beim Druck: Fortschrittsring am Displayrand, Vorschaubild des Modells, Prozent, Dateiname, Schicht, Laufzeit, Restzeit, Uhrzeit und Datum des Druckendes
+- Beim Druck: Fortschrittsring am Displayrand, Vorschaubild des Modells, Prozent, Dateiname, Schicht, gedruckte Höhe, Laufzeit, Restzeit, Uhrzeit und Datum des Druckendes
 - Oben neben dem WLAN-Symbol: Temperatur und Auslastung des Raspberry Pi, ab 70 °C
   gelb, ab 80 °C rot (dann drosselt er sich)
 - Ohne Druck: Name des Druckers, Uhrzeit und Datum, referenzierte Achsen und
@@ -314,7 +314,10 @@ schreibt alle Dateien neu.
   liefert, bleibt weg, zum Beispiel die Spannung, wenn es `vcgencmd` nicht nutzen kann.
 - Beim Druck steht die aktuelle Schicht in der Statusanzeige. Sie kommt von Klipper
   (`SET_PRINT_STATS_INFO` im Startcode des Slicers). Fehlt das, berechnet das Display
-  sie aus den Dateidaten und der Höhe; ist beides unbekannt, fehlt die Zeile.
+  sie aus den Dateidaten und der Höhe; ist beides unbekannt, fehlt die Schicht.
+- Daneben steht die gedruckte Höhe und die Gesamthöhe des Modells in mm, nach dem Druck nur
+  die Gesamthöhe. Sie folgt der Düse mit etwa zwei Sekunden Verzögerung, damit kurzes
+  Anheben (Z-Hop) nicht mitzählt. In der Pause bleibt sie stehen.
 - Restzeit und Druckende sind geschätzt: am Anfang vor allem nach der Druckzeit des
   Slicers, zum Ende hin nach dem tatsächlichen Tempo. In der Pause steht kein Druckende da.
   Die Laufzeit zählt ab dem Start, mit Aufheizen und Pausen.

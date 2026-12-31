@@ -6,6 +6,7 @@
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 struct LayerMeta {
   float height = 0, first = 0, object = 0;   // mm
@@ -40,6 +41,34 @@ inline bool layersFrom(JsonObjectConst status, const LayerMeta &m, int &current,
   current = std::clamp(current, 0, total);
   return true;
 }
+
+// Gedruckte Höhe in mm. Zwischen den Bahnen hebt der Drucker die Düse kurz an, darum
+// zählt der kleinste der letzten Werte. In der Pause bleibt die Höhe stehen, weil der
+// Kopf dann wegfährt.
+struct PrintHeight {
+  static constexpr int KEEP = 3;
+  float z[KEEP] = {};
+  int count = 0;
+  float now = -1;                            // -1 = unbekannt
+
+  void update(JsonObjectConst status, const LayerMeta &m) {
+    const char *state = status["print_stats"]["state"] | "";
+    if (!strcmp(state, "paused")) return;
+    JsonVariantConst pos = status["gcode_move"]["gcode_position"][2];
+    if (strcmp(state, "printing") || !pos.is<float>()) {
+      *this = PrintHeight();
+      return;
+    }
+    if ((status["print_stats"]["print_duration"] | 0.0f) <= 0) {   // heizt noch auf
+      *this = PrintHeight();
+      now = 0;
+      return;
+    }
+    z[count++ % KEEP] = pos.as<float>();
+    now = std::max(*std::min_element(z, z + std::min(count, KEEP)), 0.0f);
+    if (m.object > 0) now = std::min(now, m.object);
+  }
+};
 
 // Restzeit in Sekunden, -1 = noch nicht schätzbar. Am Anfang zählt vor allem die
 // Schätzung des Slicers, zum Ende hin das tatsächliche Tempo.

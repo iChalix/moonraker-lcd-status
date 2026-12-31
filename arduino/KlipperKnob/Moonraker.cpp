@@ -59,6 +59,7 @@ uint32_t piAt = 0;          // Werte des Raspberry Pi zuletzt abgefragt, 0 = noc
 uint32_t cameraAt = 0;      // Webcam zuletzt abgefragt, 0 = noch nie
 String toolQuery;           // Makros T0, T1, ... und weitere Extruder
 LayerMeta fileMeta;         // Schichtdaten und Druckzeit der Druckdatei
+PrintHeight printHeight;
 String fileMetaFor;         // zu dieser Datei gehören sie
 bool fileMetaWanted = false;
 String thumbPath;           // Vorschaubild der Druckdatei
@@ -368,11 +369,15 @@ void pollStatus() {
   if (fileMetaFor != file) {
     fileMetaFor = file;
     fileMeta = LayerMeta();
+    printHeight = PrintHeight();
     fileMetaWanted = file[0] != '\0';
     thumbTries = 0;
     shared.thumbSeq = 0;
   }
   if (!layersFrom(s, fileMeta, shared.layer, shared.layerTotal)) shared.layer = shared.layerTotal = 0;
+  printHeight.update(s, fileMeta);
+  shared.height = printHeight.now;
+  shared.heightTotal = fileMeta.object;
   shared.totalDuration = s["print_stats"]["total_duration"] | 0.0f;
   shared.remaining = remainingTime(progress, shared.printDuration, fileMeta.estimated);
   shared.speedFactor = s["gcode_move"]["speed_factor"] | 1.0f;
@@ -1086,6 +1091,7 @@ void publishHost() {
   piAt = 0;
   fileMetaFor = "";
   fileMeta = LayerMeta();
+  printHeight = PrintHeight();
   fileMetaWanted = false;
   thumbTries = 0;
   shared.thumbSeq = 0;

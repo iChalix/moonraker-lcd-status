@@ -37,6 +37,8 @@ struct PrinterStatus {
   float totalDuration = 0;          // Sekunden seit dem Start, mit Aufheizen und Pausen
   float remaining = -1;             // geschätzte Restzeit in Sekunden, -1 = unbekannt
   int layer = 0, layerTotal = 0;    // aktuelle Schicht, 0 insgesamt = unbekannt
+  float height = -1;                // gedruckte Höhe in mm, -1 = unbekannt
+  float heightTotal = 0;            // Höhe des Modells in mm, 0 = unbekannt
   float speedFactor = 1;            // 1.0 = 100 %
   float extrudeFactor = 1;
   float zOffset = 0;                // gcode_move.homing_origin[2]
