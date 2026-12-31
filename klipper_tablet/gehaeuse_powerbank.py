@@ -209,8 +209,10 @@ def checks(p):
 
 def build():
     p = dict(g.make_front(), rueckwand=make_back(), **make_bay(), **make_stand())
+    # Buegel ohne Akzent fuer Drucker mit nur einer Farbe, die Vertiefungen sind gefuellt
+    plain = {"buegel_einfarbig": fuse(p["buegel"], *p["buegel_akzent"].Solids).removeSplitter()}
     os.makedirs(OUT, exist_ok=True)
-    for n, s in p.items():
+    for n, s in dict(p, **plain).items():
         if n.startswith("front"):      # Front wie bei der Variante mit Akku
             continue
         q = printable(n, s)
@@ -220,7 +222,7 @@ def build():
     if preview:
         for n, s in dict(p, powerbank=bank(), ring=make_ring(), magnete=make_magnets(), litzen=g.make_led_wires(), **make_plugs(), **g.make_display()).items():
             g.export_stl(s, os.path.join(preview, n + ".stl"))
-    checks(p)
+    checks(dict(p, **plain))
 
 
 build()

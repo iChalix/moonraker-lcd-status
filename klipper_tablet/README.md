@@ -140,7 +140,8 @@ Werkzeug wechseln. Dicke am Schacht 36 mm, Neigung 29°.
 
 Front wie oben (`gehaeuse/front*`). Rückwand, Schacht und Bügel liegen in `powerbank/`:
 Rückwand und Bügel mit der Außenseite aufs Bett, der Schacht mit der Seite zur
-Rückwand. Ohne Stützen.
+Rückwand. Ohne Stützen. Für Drucker mit nur einer Farbe gibt es den Bügel ohne Akzent
+als `buegel_einfarbig`, die Pause für den Magneten bleibt gleich.
 
 Schrauben wie oben, die 4× M3×6 halten hier den Schacht. Statt des LiPo-Akkus
 kommt ein selbstklebender Stahlring für MagSafe dazu (außen 55 mm, innen 45 mm,
