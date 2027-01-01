@@ -58,3 +58,20 @@ inline void lightSegments(const PrinterStatus &s, const Theme &t, int percent, f
     out[i] = {(uint8_t)(c.r * k), (uint8_t)(c.g * k), (uint8_t)(c.b * k)};
   }
 }
+
+// LED-Test: erst alle Segmente rot, grün, blau und weiß (je 2 s), dann jedes einzeln (je 1 s),
+// zuletzt alles aus. ms = Zeit seit dem Start, beginnt danach von vorn.
+// Rückgabe: Schritt 0 bis 3 = Farben, 4 bis 11 = Segmente, 12 = aus
+static constexpr uint32_t LIGHT_TEST_MS = 4 * 2000 + LIGHT_SEGMENTS * 1000 + 1000;
+inline uint32_t lightTestColor(int step) {
+  static constexpr uint32_t colors[] = {0xFF0000, 0x00FF00, 0x0000FF};
+  return step < 3 ? colors[step] : step < 4 + LIGHT_SEGMENTS ? 0xFFFFFF : 0;
+}
+inline bool lightTestOn(int step, int segment) { return step < 4 || step - 4 == segment; }
+inline int lightTest(uint32_t ms, float maxMa, int leds, LedColor out[LIGHT_SEGMENTS]) {
+  ms %= LIGHT_TEST_MS;
+  const int step = ms < 8000 ? ms / 2000 : 4 + (ms - 8000) / 1000;
+  const LedColor c = ledColor(lightTestColor(step), 100, leds, maxMa);
+  for (int i = 0; i < LIGHT_SEGMENTS; i++) out[i] = lightTestOn(step, i) ? c : LedColor();
+  return step;
+}

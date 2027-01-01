@@ -75,6 +75,7 @@
 #define LED_COUNT           16
 #define LED_BRIGHTNESS      20     // Startwert in Prozent, 0 = aus (wird danach gespeichert)
 #define LED_MAX_MA          300    // Obergrenze für den Strom des ganzen Streifens
+#define LED_TEST_MS         120000 // LED-Test ohne Berührung von selbst beenden
 // Je LED-Paar der Kette: welches Segment es beleuchtet. Die Segmente zählen von vorn
 // gesehen im Uhrzeigersinn, 0 ist links ganz unten, 3 links ganz oben, 4 rechts ganz
 // oben, 7 rechts ganz unten. In dieser Reihenfolge füllt sie der Fortschritt.

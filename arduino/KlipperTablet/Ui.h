@@ -13,6 +13,7 @@ int uiTheme();
 const char *uiPrinterName();
 void uiBench();                          // nur NET_DEBUG: Seiten zeichnen, Zeiten über USB
 int uiLedLevel();                       // Statuslicht in Prozent, 0 = aus
+bool uiLightTest(uint32_t &ms);         // LED-Test läuft, seit ms Millisekunden
 
 // In KlipperTablet.ino umgesetzt
 void boardSetBrightness(int percent);

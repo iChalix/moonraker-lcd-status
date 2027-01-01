@@ -12,7 +12,7 @@ wird nichts installiert. Gehäuse: [`klipper_tablet`](../../klipper_tablet).
 | Achsen | Homing, Bewegen in Schritten von 0,1 bis 50 mm, Z-Tilt, Quad Gantry Level |
 | Heizen | Hotend, Bett, Lüfter, Filament laden und entladen |
 | Dateien | neueste Druckdateien mit Vorschaubild, Start mit Rückfrage |
-| Mehr | Thema, Bild (Helligkeit, Kontrast, Farbstärke), Statuslicht, Bild aus, Schlafmodus, Bed Mesh, WLAN, Neustarts |
+| Mehr | Thema, Bild (Helligkeit, Kontrast, Farbstärke), Statuslicht, Bild aus, Schlafmodus, LED-Test, Bed Mesh, WLAN, Neustarts |
 
 Der Druckername oben links öffnet die Druckerauswahl. Not-Aus ist auf jeder Seite
 erreichbar und fragt einmal nach. Während eines Drucks sind Bewegungen, Dateien und
@@ -74,3 +74,8 @@ QR-Code dazu. Vorgaben stehen in [`config.h`](config.h).
 Bedeutung der Farben und Verkabelung stehen in der
 [README des Gehäuses](../../klipper_tablet/README.md). Leuchten die Segmente nach dem
 Einbau in falscher Reihenfolge, `LED_SEGMENTS` in `config.h` anpassen.
+
+Beim Drucken steht jedes Segment für 12,5 % Fortschritt, zu Beginn leuchtet also nur das
+erste, und das schwach. Ob die LEDs in Ordnung sind, zeigt „Mehr → Funktionstest LEDs“:
+erst alle rot, grün, blau und weiß, dann jedes Segment einzeln. Das geht auch während eines
+Drucks. Nach zwei Minuten ohne Berührung endet der Test von selbst (`LED_TEST_MS`).

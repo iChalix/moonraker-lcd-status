@@ -37,7 +37,9 @@ static void lightLoop(const PrinterStatus &st, bool off = false) {
   if (!ready || (!off && now - at < 40)) return;
   at = now;
   LedColor c[LIGHT_SEGMENTS];
-  lightSegments(st, THEMES[uiTheme()], off ? 0 : uiLedLevel(), LED_MAX_MA, LED_COUNT, now, c);
+  uint32_t testMs;
+  if (!off && uiLightTest(testMs)) lightTest(testMs, LED_MAX_MA, LED_COUNT, c);
+  else lightSegments(st, THEMES[uiTheme()], off ? 0 : uiLedLevel(), LED_MAX_MA, LED_COUNT, now, c);
   bool same = true;
   for (int i = 0; i < LIGHT_SEGMENTS; i++) same &= c[i] == shown[i];
   if (same && !off && now - sentAt < 2000) return;   // alle 2 s auffrischen, falls etwas gestört wurde

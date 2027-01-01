@@ -10,6 +10,7 @@
 #include "Ui.h"
 #include "config.h"
 #include "Themes.h"
+#include "StatusLight.h"
 
 #include <lvgl.h>
 #include <Preferences.h>
@@ -36,7 +37,7 @@ enum class Act : uint8_t {
   FilTemp, FilLoad, FilUnload,
   File, FilePage, FileRefresh,
   MeshCalibrate, MeshLoad, MeshClear, MeshSave,
-  Picture, Leds, Sleep, DeepSleep, PowerOff, ThemeNext
+  Picture, Leds, LedTest, Sleep, DeepSleep, PowerOff, ThemeNext
 };
 
 const Theme *theme = &THEMES[DEFAULT_THEME];
@@ -486,6 +487,41 @@ void openPicture() {
   }, LV_EVENT_CLICKED, nullptr);
   lv_obj_add_event_cb(button(p, "Fertig", 360, 334, 320, 66, Act::None, 0, theme->accent), [](lv_event_t *) { closeDialog(); }, LV_EVENT_CLICKED, nullptr);
   lv_obj_add_event_cb(p, [](lv_event_t *) { savePicture(); }, LV_EVENT_DELETE, nullptr);   // auch wenn das Bild ausgeht
+}
+
+// LED-Test: Das Fenster zeigt, was am Gehäuse gerade leuchten muss.
+bool ledTest = false;
+uint32_t ledTestAt = 0;
+int ledTestStep = -1;
+lv_obj_t *tStep, *tSeg[LIGHT_SEGMENTS];
+void showLedTest() {
+  static const char *const names[] = {"Alle rot", "Alle gruen", "Alle blau", "Alle weiss"};
+  LedColor c[LIGHT_SEGMENTS];
+  const int step = lightTest(millis() - ledTestAt, LED_MAX_MA, LED_COUNT, c);
+  if (step == ledTestStep) return;
+  ledTestStep = step;
+  char b[24];
+  if (step < 4) strlcpy(b, names[step], sizeof(b));
+  else if (step < 4 + LIGHT_SEGMENTS) snprintf(b, sizeof(b), "Segment %d von %d", step - 3, LIGHT_SEGMENTS);
+  else strlcpy(b, "Alle aus", sizeof(b));
+  setText(tStep, b);
+  for (int i = 0; i < LIGHT_SEGMENTS; i++)
+    lv_obj_set_style_bg_color(tSeg[i], col(lightTestOn(step, i) ? lightTestColor(step) : theme->ring), 0);
+}
+void openLedTest() {
+  lv_obj_t *p = openDialog(600, 330);
+  label(p, "LED-Test", &lv_font_montserrat_20, theme->dim, LV_ALIGN_TOP_MID, 0, 18, 560);
+  tStep = label(p, "", &lv_font_montserrat_28, theme->text, LV_ALIGN_TOP_MID, 0, 54, 560);
+  for (int i = 0; i < LIGHT_SEGMENTS; i++) tSeg[i] = box(p, 20 + i * 71, 106, 63, 44, theme->ring, 8);
+  wrapped(p, "So muessen die LEDs am Gehaeuse leuchten. Bleibt alles dunkel: Stecker an J7 und 5 V pruefen.",
+          &lv_font_montserrat_18, theme->dim, LV_ALIGN_TOP_MID, 0, 172, 550);
+  lv_obj_add_event_cb(button(p, "Beenden", 185, 246, 230, 64, Act::None, 0, theme->accent),
+                      [](lv_event_t *) { closeDialog(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(p, [](lv_event_t *) { ledTest = false; }, LV_EVENT_DELETE, nullptr);   // auch wenn das Bild ausgeht
+  ledTest = true;
+  ledTestAt = millis();
+  ledTestStep = -1;
+  showLedTest();
 }
 
 // ---------------------------------------------------------------
@@ -946,7 +982,7 @@ lv_obj_t *oInfo, *oPi;
 void buildMore() {
   char b[48];
   struct Item { const char *text; Act act; uint32_t color; };
-  Item items[12];
+  Item items[16];
   int n = 0;
   char zb[32], ds[32], sl[32], th[40], br[32], ld[32];
   snprintf(zb, sizeof(zb), "Z-Offset\n%+.3f", st.zOffset);
@@ -971,8 +1007,9 @@ void buildMore() {
   }
   snprintf(ds, sizeof(ds), "Schlafmodus\n%s", !sleepMin || !deepSleep ? "Aus" : "An");
   items[n++] = {ds, Act::DeepSleep, 0};
+  items[n++] = {"Funktionstest\nLEDs", Act::LedTest, 0};
   for (int i = 0; i < n; i++) {
-    button(body, items[i].text, PAD + i % 4 * 174, PAD + i / 4 * 104, 162, 94, items[i].act, items[i].act == Act::Go ? (int)Page::Mesh : 0, items[i].color, &lv_font_montserrat_16);
+    button(body, items[i].text, PAD + i % 4 * 174, PAD + i / 4 * 80, 162, 72, items[i].act, items[i].act == Act::Go ? (int)Page::Mesh : 0, items[i].color, &lv_font_montserrat_16);
   }
   lv_obj_t *c = card(body, PAD, 332, BODY_W - 2 * PAD, 84);
   oPi = label(c, "", &lv_font_montserrat_16, theme->text, LV_ALIGN_TOP_LEFT, 16, 14, 650);
@@ -1545,6 +1582,7 @@ void run(Act a, int arg) {
 
     case Act::Picture: openPicture(); return;
     case Act::Leds: openValue(a, 0, "Statuslicht", "%", ledLevel, 0, 100, 5, 20); return;
+    case Act::LedTest: openLedTest(); return;
     case Act::Sleep: {
       static const int opts[] = {0, 1, 2, 5, 10, 30};
       int i = 0;
@@ -1644,6 +1682,10 @@ void trackTool() {
 int uiTheme() { return themeSel; }
 const char *uiPrinterName() { return printerName; }
 int uiLedLevel() { return ledLevel; }
+bool uiLightTest(uint32_t &ms) {
+  ms = millis() - ledTestAt;
+  return ledTest;
+}
 
 void uiBegin() {
   prefs.begin("tablet", false);
@@ -1757,6 +1799,10 @@ void uiUpdate(const PrinterStatus &status) {
 void uiLoop() {
   const uint32_t now = millis();
   cameraLoop();
+  if (ledTest && dialog) {
+    if (now - lastTouchAt > LED_TEST_MS) closeDialog();
+    else showLedTest();
+  }
   static uint32_t colorsAt = 0;
   if (colorsDirty && now - colorsAt > 200) {
     colorsDirty = false;
