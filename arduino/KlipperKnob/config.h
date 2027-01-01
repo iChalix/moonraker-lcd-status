@@ -70,5 +70,6 @@
 #define LONG_PRESS_MS       700    // langer Druck = zurück
 #define MENU_TIMEOUT_MS     30000  // ohne Eingabe zurück zur Statusanzeige
 #define CAMERA_TIMEOUT_MS   300000 // Kamera ohne Eingabe schliessen
+#define UPDATE_TIMEOUT_MS   600000 // WLAN-Update ohne Übertragung schliessen
 #define CAMERA_INTERVAL_MS  200    // mindestens so lange zwischen zwei Kamerabildern
 #define LIVE_SEND_MS        200    // Live-Befehle (Bewegen, Z-Offset) bündeln

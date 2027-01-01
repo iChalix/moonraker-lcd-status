@@ -8,6 +8,7 @@
 #include "Background.h"
 #include "Themes.h"
 #include "Camera.h"
+#include "WifiUpdate.h"
 
 #include <lvgl.h>
 #include <Preferences.h>
@@ -39,7 +40,7 @@ lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
 // ---------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------
-enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh, Camera, Pi, Thumb };
+enum class View : uint8_t { Status, Menu, Edit, Confirm, Files, Chooser, Setup, Mesh, Camera, Pi, Thumb, Update };
 
 enum class Act : uint8_t {
   Back, Sub, Files, StartPrint, Pause, Resume, Cancel, EmergencyStop, FirmwareRestart,
@@ -49,7 +50,7 @@ enum class Act : uint8_t {
   ZOffset, ZStep, ZReset, ZSave,
   MeshShow, MeshCalibrate, MeshLoad, MeshClear, MeshSave,
   Fan, FilLoad, FilUnload, FilTemp,
-  ToolSelect, ToolPark, Camera, PiInfo
+  ToolSelect, ToolPark, Camera, PiInfo, Update
 };
 
 // Untermenüs wie im LCD-Projekt
@@ -155,7 +156,7 @@ char sessionName[32] = "";
 uint32_t lostSince = 0;
 
 // Widgets
-lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera, *scrPi;
+lv_obj_t *scrStatus, *scrMenu, *scrEdit, *scrConfirm, *scrFiles, *scrMesh, *scrChooser, *scrCamera, *scrPi, *scrUpdate;
 lv_obj_t *sRing, *sNet, *sPi, *sState, *sBig, *sFile, *sLayer, *sTime, *sHot, *sBed, *sHint, *sEnd, *sEndDate;
 lv_obj_t *sThumb;            // Vorschaubild der Druckdatei neben der Prozentzahl
 lv_image_dsc_t thumbImg = {};
@@ -1209,6 +1210,7 @@ void addDisplayItems() {
   addItem(Act::Background, buf);
   snprintf(buf, sizeof(buf), "Bild drehen: %d Grad", rotation);
   addItem(Act::Rotation, buf);
+  if (st.wifiOk) addItem(Act::Update, "Update");
 }
 
 void buildLight() {
@@ -1366,6 +1368,7 @@ const char *menuIcon(const MenuItem &m) {
     case Act::ToolPark: return "P";
     case Act::Camera: return LV_SYMBOL_VIDEO;
     case Act::PiInfo: return "Pi";
+    case Act::Update: return LV_SYMBOL_UPLOAD;
     default: return "?";
   }
 }
@@ -1373,7 +1376,7 @@ const char *menuIcon(const MenuItem &m) {
 uint32_t menuColor(const MenuItem &m) {
   if (dangerous(m.act)) return COL_ERR;
   if (m.act == Act::Back) return COL_DIM;
-  if (m.act == Act::Sub || m.act == Act::Files || m.act == Act::Camera || m.act == Act::PiInfo) return COL_ACCENT;
+  if (m.act == Act::Sub || m.act == Act::Files || m.act == Act::Camera || m.act == Act::PiInfo || m.act == Act::Update) return COL_ACCENT;
   if (m.act == Act::Resume || (m.act == Act::ToolSelect && m.arg == st.toolActive)) return COL_OK;
   if (m.act == Act::Pause || m.act == Act::FirmwareRestart || m.act == Act::KlipperRestart ||
       m.act == Act::HostReboot) return COL_WARN;
@@ -2384,6 +2387,87 @@ void showSetup() {
 }
 
 // ---------------------------------------------------------------
+// Update über das WLAN
+// ---------------------------------------------------------------
+lv_obj_t *uRing, *uTitle, *uText, *uBig, *uInfo, *uHint;
+bool updateOn = false, updateDark = false;
+void buildUpdateScreen() {
+  scrUpdate = makeScreen();
+  uRing = makeRing(scrUpdate, 464, 8, COL_ACCENT);
+  uTitle = makeLabel(scrUpdate, &lv_font_montserrat_26, 0, -160, 280);
+  uText = makeLabel(scrUpdate, &lv_font_montserrat_22, 0, -84, 380);
+  uBig = makeLabel(scrUpdate, &lv_font_montserrat_48, 0, 6, 340);
+  uInfo = makeLabel(scrUpdate, &lv_font_montserrat_18, 0, 80, 350, COL_DIM);
+  uHint = makeLabel(scrUpdate, &lv_font_montserrat_16, 0, 164, 240, COL_DIM);
+}
+
+void renderUpdate() {
+  const UpdateState u = updateState();
+  const bool busy = u.step == UpdateStep::Receiving || u.step == UpdateStep::Saving || u.step == UpdateStep::Done;
+  char b[64];
+  setText(uTitle, busy ? "Update" : LV_SYMBOL_UPLOAD " Update");
+  setRing(uRing, busy ? u.percent * 10 : 0, u.step == UpdateStep::Done ? COL_OK : COL_ACCENT);
+  if (u.step == UpdateStep::Done) {
+    setText(uText, "Fertig");
+    setText(uBig, LV_SYMBOL_OK);
+    setText(uInfo, "Startet neu ...");
+  } else if (busy) {
+    setText(uText, "Wird uebertragen");
+    snprintf(b, sizeof(b), "%d %%", u.percent);
+    setText(uBig, b);
+    setText(uInfo, "Nicht ausschalten! Zum Speichern\nwird das Bild kurz dunkel.");
+  } else if (u.step == UpdateStep::Blocked) {
+    setText(uText, "Gesperrt");
+    setText(uBig, LV_SYMBOL_CLOSE);
+    setText(uInfo, "Zu viele falsche Codes.\nFuer einen neuen Code\nnoch einmal oeffnen.");
+  } else if (!st.wifiOk) {
+    setText(uText, "WLAN getrennt");
+    setText(uBig, "...");
+    setText(uInfo, "");
+  } else {
+    snprintf(b, sizeof(b), "Im Browser oeffnen:\nhttp://%s", st.ip);
+    setText(uText, b);
+    setText(uBig, u.code);
+    setText(uInfo, u.error[0] ? u.error : "Code dort eingeben");
+  }
+  setTextColor(uInfo, !busy && u.error[0] ? COL_ERR : COL_DIM);
+  setText(uHint, busy ? "" : "Druecken = zurueck");
+}
+
+void showUpdate() {
+  updateOpen();
+  updateOn = true;
+  renderUpdate();
+  loadScreen(scrUpdate, View::Update);
+}
+
+// Bricht eine laufende Übertragung nicht ab: Die soll ein Stoß an den Knopf nicht stören
+void leaveUpdate() {
+  const UpdateStep s = updateState().step;
+  if (s == UpdateStep::Receiving || s == UpdateStep::Saving || s == UpdateStep::Done) toast("Update laeuft", COL_WARN, 1500);
+  else showMenu(true);
+}
+
+// Egal auf welchem Weg die Ansicht verschwindet, der Webserver geht mit aus
+void updateLoop() {
+  if (!updateOn) return;
+  if (view != View::Update) {
+    updateOn = false;
+    updateClose();
+    if (updateDark) boardSetBrightness(brightness);
+    updateDark = false;
+    return;
+  }
+  renderUpdate();
+  const UpdateStep s = updateState().step;
+  if (s == UpdateStep::Receiving || s == UpdateStep::Saving) lastInputAt = millis();
+  if (updateDark != (s == UpdateStep::Saving)) {
+    updateDark = !updateDark;
+    boardSetBrightness(updateDark ? 0 : brightness);
+  }
+}
+
+// ---------------------------------------------------------------
 // Menüaktionen
 // ---------------------------------------------------------------
 // ---------------------------------------------------------------
@@ -2764,6 +2848,7 @@ void runAction(const MenuItem &item) {
       renderPi();
       loadScreen(scrPi, View::Pi);
       return;
+    case Act::Update: showUpdate(); return;
     case Act::MeshCalibrate:
       askConfirm(Act::MeshCalibrate, "Mesh kalibrieren?", "Das Bett wird vermessen.", "", item.arg);
       return;
@@ -2805,6 +2890,7 @@ void buildScreens() {
   buildCameraScreen();
   buildChooserScreen();
   buildSetupScreen();
+  buildUpdateScreen();
 }
 
 // Nach einem Themenwechsel alle Bildschirme neu anlegen. Erst löschen, dann
@@ -2814,7 +2900,7 @@ void rebuildUi() {
   removeThumb();
   lv_obj_t *blank = lv_obj_create(nullptr);
   lv_screen_load(blank);
-  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrPi, scrCamera, scrChooser, scrSetup}) {
+  for (lv_obj_t *s : {scrStatus, scrMenu, scrEdit, scrConfirm, scrFiles, scrMesh, scrPi, scrCamera, scrChooser, scrSetup, scrUpdate}) {
     lv_obj_delete(s);
   }
   sToolCount = -1;
@@ -2886,6 +2972,7 @@ void uiRotate(int detents) {
   switch (view) {
     case View::Mesh:
     case View::Pi:
+    case View::Update:
       break;
     case View::Thumb:
       closeThumb();
@@ -2950,6 +3037,9 @@ void uiPress() {
     case View::Pi:
     case View::Camera:
       showMenu(true);
+      break;
+    case View::Update:
+      leaveUpdate();
       break;
     case View::Status:
       if (!st.wifiOk) {
@@ -3092,6 +3182,9 @@ void uiLongPress() {
     case View::Camera:
       showMenu(true);
       break;
+    case View::Update:
+      leaveUpdate();
+      break;
     case View::Status:
       // wie im LCD-Projekt: zurück zur Druckerauswahl
       if (st.wifiOk) showChooser(false);
@@ -3175,8 +3268,9 @@ void uiUpdate(const PrinterStatus &status) {
 
   openingStep();
 
-  // Verbindung zum gewählten Drucker weg: 15 s warten, dann zur Auswahl
-  if (sessionActive) {
+  // Verbindung zum gewählten Drucker weg: 15 s warten, dann zur Auswahl.
+  // Ein Update braucht den Drucker nicht.
+  if (sessionActive && view != View::Update) {
     if (st.apiOk) {
       lostSince = 0;
     } else {
@@ -3249,7 +3343,7 @@ void uiLoop() {
   }
 
   if (view != View::Status && view != View::Setup && view != View::Chooser &&
-      now - lastInputAt > (view == View::Camera ? CAMERA_TIMEOUT_MS : MENU_TIMEOUT_MS)) {
+      now - lastInputAt > (view == View::Camera ? CAMERA_TIMEOUT_MS : view == View::Update ? UPDATE_TIMEOUT_MS : MENU_TIMEOUT_MS)) {
     if (view == View::Edit) {
       if (editLive) flushLive();
       else revertEdit();
@@ -3260,6 +3354,7 @@ void uiLoop() {
   thumbLoop();
   fileThumbLoop();
   cameraLoop();
+  updateLoop();
   updateBackground();
   if (bootCover && (bgShown == bgWanted || now > BOOT_COVER_MS)) {
     lv_obj_delete(bootCover);

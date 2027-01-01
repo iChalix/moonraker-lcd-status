@@ -13,6 +13,7 @@
 #include "Moonraker.h"
 #include "Ui.h"
 #include "Leds.h"
+#include "WifiUpdate.h"
 
 // ---------------------------------------------------------------
 // Drehgeber per Interrupt, damit beim Zeichnen keine Rastung verloren geht
@@ -264,7 +265,9 @@ void loop() {
   static uint32_t lastStatus = 0;
   if (millis() - lastStatus >= 200) {
     lastStatus = millis();
-    uiUpdate(moonrakerStatus());
+    const PrinterStatus st = moonrakerStatus();
+    uiUpdate(st);
+    updateConfirmBoot(st.wifiOk || st.setupMode);
   }
 
 #if ZOOM_DEBUG

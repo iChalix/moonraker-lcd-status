@@ -42,7 +42,7 @@ Ebene zurück (Untermenü → Hauptmenü → Statusanzeige).
 | Tempo, Flussrate | M220 / M221 | beim Druck |
 | Werkzeuge › | T0, T1, … holen und Parken (Makro `PARK_TOOL`), beides mit Rückfrage | ohne Druck, ab zwei Werkzeugen |
 | Filament › | Laden, Entladen, Temperatur (ab `min_extrude_temp`). Heizt auf und wartet, dann `LOAD_FILAMENT`/`UNLOAD_FILAMENT TEMP=…`, sonst eingebauter Ablauf (50 + 30 mm laden, 5 vor und 60 mm zurück) | ohne Druck |
-| System › | Raspberry Pi (Temperatur, Auslastung, Speicher, Spannung), Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit › (Display, LEDs), LED-Anzahl, Thema, Hintergrund, Bild drehen | immer |
+| System › | Raspberry Pi (Temperatur, Auslastung, Speicher, Spannung), Klipper neu starten, Firmware-Neustart, Drucker neu starten, Drucker herunterfahren (Pi, alle mit Rückfrage, nie beim Druck), Helligkeit › (Display, LEDs), LED-Anzahl, Thema, Hintergrund, Bild drehen, Update (neue Firmware über WLAN) | immer |
 
 **Vorschaubild:** Während des Drucks und danach steht links neben der Prozentzahl
 das Bild, das der Slicer in die G-Code-Datei eingebettet hat. Fehlt es, steht die Zahl
@@ -112,7 +112,7 @@ angeordnet. Jeder Kreis trägt ein Kürzel des Namens (z. B. „BC“ für
 „blv-cube“) und ist nach Zustand gefärbt: grün bereit, blau druckt (mit
 Fortschrittsring) oder arbeitet, orange heizt auf oder pausiert, rot Fehler, grau Klipper aus oder
 gesperrt. Der letzte Kreis mit Zahnrad ist **System**: Helligkeit (Display und LEDs),
-LED-Anzahl, Thema und Hintergrund der Druckerauswahl, **Bild drehen** und **WLAN einrichten** (mit Rückfrage). In der
+LED-Anzahl, Thema und Hintergrund der Druckerauswahl, **Bild drehen**, **Update** und **WLAN einrichten** (mit Rückfrage). In der
 Mitte stehen Name, Zustand, Temperaturen und Adresse des gewählten Druckers.
 
 | Eingabe | Wirkung |
@@ -199,7 +199,7 @@ Einrichtungs-WLAN.
 | Board | ESP32S3 Dev Module |
 | Flash Size | 16MB (128Mb) |
 | PSRAM | OPI PSRAM |
-| Partition Scheme | Huge APP (3MB No OTA/1MB SPIFFS) |
+| Partition Scheme | 16M Flash (3MB APP/9.9MB FATFS) |
 | USB CDC On Boot | Enabled |
 | Upload Speed | 921600 |
 
@@ -240,6 +240,29 @@ Zeigt der Knopf in die falsche Richtung, setze `ENCODER_REVERSE` auf `1`.
 
 Display per USB-C anschließen, Port wählen, Hochladen. Klappt das nicht:
 BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen, erneut hochladen.
+
+## 6. Update über WLAN
+
+Lief bisher eine Firmware ohne den Menüpunkt „Update“, muss die neue noch einmal per USB
+aufs Display, mit dem Partition Scheme aus Schritt 2. Danach geht es ohne Kabel:
+
+1. Firmware bauen: in der Arduino IDE *Sketch → Kompilierte Binärdatei exportieren*.
+   Gebraucht wird `KlipperKnob.ino.bin` aus dem Ordner `build`, nicht die Dateien mit
+   `bootloader`, `partitions` oder `merged` im Namen.
+2. Am Display **System → Update** öffnen. Es zeigt eine Adresse und einen Code.
+3. Adresse im Browser öffnen, Code eingeben, Datei wählen, aufspielen. Oder im Terminal:
+   `curl -H "X-Code: 123456" --data-binary @KlipperKnob.ino.bin http://192.168.1.60/update`
+
+- Die Übertragung läuft unverschlüsselt im eigenen Netz. Angenommen wird nur etwas, solange die
+  Ansicht offen ist, und nur mit dem Code, der jedes Mal neu ist. Nach fünf falschen Codes ist Schluss.
+  Ohne Übertragung schließt sich die Ansicht nach zehn Minuten (`UPDATE_TIMEOUT_MS`).
+- Erst kommt die ganze Datei in den Arbeitsspeicher, dann wird sie gespeichert. Dabei ist das Bild
+  einige Sekunden dunkel, sonst würde es flackern.
+- Die neue Firmware landet neben der laufenden. Bricht die Übertragung ab, ist die Datei
+  beschädigt oder für ein anderes Gerät, bleibt die alte.
+- Startet die neue Firmware nicht richtig, kehrt das Display beim nächsten Neustart zur alten
+  zurück. Als gut gilt sie, sobald sie 15 Sekunden läuft und das WLAN steht. Das Display darum
+  nach einem Update nicht sofort ausschalten.
 
 ## Gehäuselicht (optional)
 
@@ -346,6 +369,8 @@ schreibt alle Dateien neu.
 | `Rotate.h` | Bild um beliebige Winkel drehen |
 | `Moonraker.cpp/.h` | WLAN, Moonraker-API und Druckersuche in eigenem Task |
 | `WifiSetup.cpp/.h` | Einrichtungs-WLAN mit Webseite |
+| `WifiUpdate.cpp/.h` | Firmware-Update über WLAN mit Webseite |
+| `UpdateMark.h` | Kennung, an der das Display seine eigene Firmware erkennt |
 | `Ui.cpp/.h` | Bildschirme und Menülogik (LVGL 9) |
 | `Tools.h` | Werkzeuge erkennen und wechseln |
 | `Camera.cpp/.h` | Webcam-Bilder laden und entpacken, in eigenem Task |
